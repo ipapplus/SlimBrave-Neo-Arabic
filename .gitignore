@@ -1,3 +1,5 @@
 AGENTS.md
 __pycache__/
 *.pyc
+launcher/bin/
+launcher/obj/

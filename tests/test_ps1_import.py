@@ -304,7 +304,7 @@ def test_ps1_import_status_names_each_class_in_order():
     clauses = re.findall(r"^\s*\$tail\+=Get-ImportClause '([^']*)' '([^']*)' (.+?) '(\w+)'\s*$", ok, re.MULTILINE)
     assert clauses == IMPORT_CLAUSES
     assert ok.count("$tail+=Get-ImportClause") == len(IMPORT_CLAUSES)
-    lead = ok.index('$lead="Imported from "+(Format-ImportFileName ([System.IO.Path]::GetFileName($dlg.FileName)))')
+    lead = ok.index('$lead="Imported from "+(Format-ImportFileName ([System.IO.Path]::GetFileName($filePath)))')
     groups = ok.index('$tail+=" Left unmanaged, because it is mutually exclusive with another imported row: "'
                       '+(($script:importConflicts | Sort-Object -Unique) -join ", ")+"."')
     assert lead < ok.index("$tail+=Get-ImportClause") < ok.index("$tail+=Get-ImportClause 'Ignored'") < groups
@@ -609,7 +609,7 @@ def test_ps1_import_lead_escapes_the_file_name():
     assert "Substring" not in name and "-le $Max" not in name and "'\"'" not in name
     handler = _handler()
     assert ('$lead="Imported from "+(Format-ImportFileName '
-            '([System.IO.Path]::GetFileName($dlg.FileName)))') in handler
+            '([System.IO.Path]::GetFileName($filePath)))') in handler
     assert "Imported from $(" not in handler
 
 

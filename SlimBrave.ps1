@@ -25,6 +25,373 @@ $script:selfPath = $MyInvocation.MyCommand.Path
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
+try {
+    Add-Type -Namespace SlimBrave -Name ConsoleWindow -MemberDefinition @'
+[DllImport("kernel32.dll")]
+public static extern IntPtr GetConsoleWindow();
+[DllImport("user32.dll")]
+public static extern bool ShowWindow(IntPtr hwnd, int command);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, string text);
+public static void HideConsole() {
+    IntPtr hwnd = GetConsoleWindow();
+    if (hwnd != IntPtr.Zero) ShowWindow(hwnd, 0);
+}
+public static void SetCueBanner(IntPtr hwnd, string text) {
+    SendMessage(hwnd, 0x1501, new IntPtr(1), text);
+}
+'@
+    [SlimBrave.ConsoleWindow]::HideConsole()
+} catch {}
+
+$script:localePath=Join-Path $PSScriptRoot "Localization\ar.json"
+if(-not (Test-Path -LiteralPath $script:localePath)){ throw "Arabic localization catalog is missing." }
+$script:locale=[System.IO.File]::ReadAllText($script:localePath,[System.Text.Encoding]::UTF8) | ConvertFrom-Json
+function T([string]$Key,[object[]]$Values=@()){
+    $p=$script:locale.ui.PSObject.Properties[$Key]
+    if($null -eq $p){
+        $dot=$Key.IndexOf('.')
+        if($dot -gt 0){
+            $parent=$script:locale.ui.PSObject.Properties[$Key.Substring(0,$dot)]
+            if($null -ne $parent){ $p=$parent.Value.PSObject.Properties[$Key.Substring($dot+1)] }
+        }
+    }
+    if($null -eq $p){ return $Key }
+    $v=[string]$p.Value
+    if($Values.Count -gt 0){ return [string]::Format([Globalization.CultureInfo]::CurrentCulture,$v,$Values) }
+    return $v
+}
+function Protect-Ltr([string]$Text){
+    if([string]::IsNullOrEmpty($Text)){ return $Text }
+    return [regex]::Replace($Text,'(?i)(?:https?://[^\s,;()]+|brave://[^\s,;()]+|HK(?:LM|CU):\\[^\s,;()]+|[A-Za-z_][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*)', [System.Text.RegularExpressions.MatchEvaluator]{ param($m) [string][char]0x200E+$m.Value+[char]0x200E })
+}
+function Get-ArCategory([string]$Name){
+    $p=$script:locale.categories.PSObject.Properties[$Name]
+    if($null -eq $p){ return $Name }
+    return Protect-Ltr ([string]$p.Value)
+}
+function Get-ArPage([string]$Name){
+    $p=$script:locale.ui.pages.PSObject.Properties[$Name]
+    if($null -eq $p){ $p=$script:locale.categories.PSObject.Properties[$Name] }
+    if($null -eq $p){ return $Name }
+    return Protect-Ltr ([string]$p.Value)
+}
+function Get-ArChoice([string]$Name){
+    $p=$script:locale.choices.PSObject.Properties[$Name]
+    if($null -eq $p){ return Protect-Ltr $Name }
+    return Protect-Ltr ([string]$p.Value)
+}
+function Get-ArDnsMode([string]$Name){
+    $p=$script:locale.ui.dnsModes.PSObject.Properties[$Name]
+    if($null -eq $p){ return Protect-Ltr $Name }
+    return Protect-Ltr ([string]$p.Value)
+}
+function Get-ArDnsReason([string]$Reason){
+    $p=$script:locale.ui.dnsReasons.PSObject.Properties[$Reason]
+    if($null -ne $p){ return Protect-Ltr ([string]$p.Value) }
+    $m=[regex]::Match($Reason,"DoH templates must use https\. Chromium rejects '([^']+)'" )
+    if($m.Success){ return Protect-Ltr (T 'dns.reason.scheme' @($m.Groups[1].Value)) }
+    return T 'dns.validation.generic'
+}
+function Show-ArMessage([string]$Text,[string]$Title,[switch]$Confirm){
+    $f=New-Object System.Windows.Forms.Form
+    $f.Text=Protect-Ltr $Title
+    $f.Font=New-Object System.Drawing.Font('Segoe UI',10)
+    $f.RightToLeft=[System.Windows.Forms.RightToLeft]::Yes
+    $f.RightToLeftLayout=$false
+    $f.FormBorderStyle=[System.Windows.Forms.FormBorderStyle]::FixedDialog
+    $f.StartPosition=[System.Windows.Forms.FormStartPosition]::CenterScreen
+    $f.MinimizeBox=$false; $f.MaximizeBox=$false; $f.ShowInTaskbar=$false
+    $f.BackColor=[System.Drawing.Color]::FromArgb(32,32,32)
+    $f.ForeColor=[System.Drawing.Color]::White
+    $label=New-Object System.Windows.Forms.Label
+    $label.Text=Protect-Ltr $Text; $label.Font=$f.Font; $label.ForeColor=$f.ForeColor; $label.BackColor=$f.BackColor
+    $label.RightToLeft=[System.Windows.Forms.RightToLeft]::Yes
+    $label.TextAlign=[System.Drawing.ContentAlignment]::MiddleRight
+    $label.Location=New-Object System.Drawing.Point 18,16
+    $label.Size=New-Object System.Drawing.Size 560,100
+    $label.Anchor=[System.Windows.Forms.AnchorStyles]'Top,Left,Right'
+    $label.AutoSize=$false
+    $f.Controls.Add($label)
+    $measure=[System.Windows.Forms.TextRenderer]::MeasureText($label.Text,$label.Font,(New-Object System.Drawing.Size 550,1000),[System.Windows.Forms.TextFormatFlags]::WordBreak)
+    $label.Height=[Math]::Max(44,$measure.Height+8)
+    $f.ClientSize=New-Object System.Drawing.Size 596,($label.Height+68)
+    $ok=New-Object System.Windows.Forms.Button
+    $ok.Text=T 'dialog.ok'; $ok.Size=New-Object System.Drawing.Size 92,32
+    $ok.Location=New-Object System.Drawing.Point 488,($label.Bottom+14)
+    $ok.DialogResult=[System.Windows.Forms.DialogResult]::OK
+    $f.Controls.Add($ok)
+    if($Confirm){
+        $yes=New-Object System.Windows.Forms.Button; $yes.Text=T 'dialog.yes'; $yes.Size=New-Object System.Drawing.Size 92,32
+        $yes.Location=New-Object System.Drawing.Point 488,($label.Bottom+14); $yes.DialogResult=[System.Windows.Forms.DialogResult]::Yes
+        $no=New-Object System.Windows.Forms.Button; $no.Text=T 'dialog.no'; $no.Size=New-Object System.Drawing.Size 92,32
+        $no.Location=New-Object System.Drawing.Point 386,($label.Bottom+14); $no.DialogResult=[System.Windows.Forms.DialogResult]::No
+        $f.Controls.Remove($ok); $f.Controls.Add($yes); $f.Controls.Add($no)
+        $f.AcceptButton=$yes; $f.CancelButton=$no
+    } else { $f.AcceptButton=$ok; $f.CancelButton=$ok }
+    $answer=$f.ShowDialog()
+    $f.Dispose()
+    return $answer
+}
+function Show-ArNamePrompt([System.Windows.Forms.Form]$Owner,[string]$Title,[string]$Prompt){
+    $f=New-Object System.Windows.Forms.Form
+    $f.Text=Protect-Ltr $Title; $f.Font=$script:rowFont
+    $f.RightToLeft=[System.Windows.Forms.RightToLeft]::Yes; $f.RightToLeftLayout=$false
+    $f.FormBorderStyle=[System.Windows.Forms.FormBorderStyle]::FixedDialog
+    $f.StartPosition=[System.Windows.Forms.FormStartPosition]::CenterParent
+    $f.MinimizeBox=$false; $f.MaximizeBox=$false; $f.ShowInTaskbar=$false
+    $f.BackColor=[System.Drawing.Color]::FromArgb(32,32,32); $f.ForeColor=[System.Drawing.Color]::White
+    $f.ClientSize=New-Object System.Drawing.Size (S 520),(S 172)
+    $label=New-Object System.Windows.Forms.Label
+    $label.Text=$Prompt; $label.Font=$script:rowFont; $label.ForeColor=$f.ForeColor; $label.BackColor=$f.BackColor
+    $label.RightToLeft=[System.Windows.Forms.RightToLeft]::Yes
+    $label.TextAlign=[System.Drawing.ContentAlignment]::MiddleRight
+    $label.Location=New-Object System.Drawing.Point (S 14),(S 12); $label.Size=New-Object System.Drawing.Size (S 492),(S 36)
+    $f.Controls.Add($label)
+    $nameBox=New-Object System.Windows.Forms.TextBox
+    $nameBox.Font=$script:rowFont; $nameBox.BackColor=[System.Drawing.Color]::FromArgb(45,45,45)
+    $nameBox.ForeColor=$f.ForeColor; $nameBox.RightToLeft=[System.Windows.Forms.RightToLeft]::No
+    $nameBox.Location=New-Object System.Drawing.Point (S 14),(S 56); $nameBox.Size=New-Object System.Drawing.Size (S 492),(S 28)
+    $f.Controls.Add($nameBox)
+    $ok=New-Object System.Windows.Forms.Button; $ok.Text=T 'dialog.ok'
+    $ok.Location=New-Object System.Drawing.Point (S 304),(S 112); $ok.Size=New-Object System.Drawing.Size (S 94),(S 32)
+    $cancel=New-Object System.Windows.Forms.Button; $cancel.Text=T 'fileDialog.cancel'
+    $cancel.Location=New-Object System.Drawing.Point (S 410),(S 112); $cancel.Size=New-Object System.Drawing.Size (S 96),(S 32)
+    $ok.Add_Click({ if(-not [string]::IsNullOrWhiteSpace($nameBox.Text)){ $f.DialogResult=[System.Windows.Forms.DialogResult]::OK; $f.Close() } })
+    $cancel.Add_Click({ $f.DialogResult=[System.Windows.Forms.DialogResult]::Cancel; $f.Close() })
+    $f.Controls.Add($ok); $f.Controls.Add($cancel); $f.AcceptButton=$ok; $f.CancelButton=$cancel
+    $nameBox.Select()
+    $answer=$f.ShowDialog($Owner); $value=$null
+    if($answer -eq [System.Windows.Forms.DialogResult]::OK){ $value=$nameBox.Text.Trim() }
+    $f.Dispose()
+    return $value
+}
+function Refresh-ArFilePicker([System.Windows.Forms.Form]$Picker){
+    $st=$Picker.Tag; $candidate=$st.PathBox.Text.Trim()
+    if(-not (Test-Path -LiteralPath $candidate -PathType Container)){
+        [void](Show-ArMessage (T 'fileDialog.invalidFolder') (T 'fileDialog.selectionTitle'))
+        return $false
+    }
+    try {
+        $dir=(Get-Item -LiteralPath $candidate -ErrorAction Stop).FullName
+        $st.CurrentDirectory=$dir; $st.PathBox.Text=$dir
+        $st.Items.BeginUpdate(); $st.Items.Items.Clear()
+        foreach($folder in @(Get-ChildItem -LiteralPath $dir -Directory -Force -ErrorAction Stop | Sort-Object Name)){
+            $item=New-Object System.Windows.Forms.ListViewItem([string]$folder.Name)
+            [void]$item.SubItems.Add((T 'fileDialog.folder')); $item.Tag=$folder.FullName
+            [void]$st.Items.Items.Add($item)
+        }
+        foreach($file in @(Get-ChildItem -LiteralPath $dir -File -Force -Filter '*.json' -ErrorAction Stop | Sort-Object Name)){
+            $item=New-Object System.Windows.Forms.ListViewItem([string]$file.Name)
+            [void]$item.SubItems.Add((T 'fileDialog.jsonFile')); $item.Tag=$file.FullName
+            [void]$st.Items.Items.Add($item)
+        }
+        $st.Items.EndUpdate()
+        return $true
+    } catch {
+        try { $st.Items.EndUpdate() } catch {}
+        [void](Show-ArMessage (T 'fileDialog.invalidFolder') (T 'fileDialog.selectionTitle'))
+        return $false
+    }
+}
+function Complete-ArFilePicker([System.Windows.Forms.Form]$Picker){
+    $st=$Picker.Tag; $name=$st.NameBox.Text.Trim()
+    if([string]::IsNullOrWhiteSpace($name)){
+        [void](Show-ArMessage (T 'fileDialog.enterFileName') (T 'fileDialog.selectionTitle')); return
+    }
+    try {
+        if([System.IO.Path]::IsPathRooted($name)){ $path=$name }
+        else { $path=Join-Path $st.CurrentDirectory $name }
+        $extension=[System.IO.Path]::GetExtension($path)
+        if($st.Save -and [string]::IsNullOrEmpty($extension)){ $path+='.json'; $extension='.json' }
+        if(-not [string]::Equals($extension,'.json',[System.StringComparison]::OrdinalIgnoreCase)){
+            [void](Show-ArMessage (T 'fileDialog.jsonOnly') (T 'fileDialog.selectionTitle')); return
+        }
+        $path=[System.IO.Path]::GetFullPath($path)
+        if($st.Save){
+            if([System.IO.Directory]::Exists($path)){
+                [void](Show-ArMessage (T 'fileDialog.enterFileName') (T 'fileDialog.selectionTitle')); return
+            }
+            if([System.IO.File]::Exists($path)){
+                $answer=Show-ArMessage (T 'fileDialog.overwriteQuestion') (T 'export.title') -Confirm
+                if($answer -ne [System.Windows.Forms.DialogResult]::Yes){ return }
+            }
+        } elseif(-not [System.IO.File]::Exists($path)){
+            [void](Show-ArMessage (T 'fileDialog.fileNotFound') (T 'fileDialog.selectionTitle')); return
+        }
+        $st.Result=$path
+        $Picker.DialogResult=[System.Windows.Forms.DialogResult]::OK
+        $Picker.Close()
+    } catch {
+        [void](Show-ArMessage (T 'fileDialog.invalidFolder') (T 'fileDialog.selectionTitle'))
+    }
+}
+function Show-ArFilePicker([System.Windows.Forms.Form]$Owner,[switch]$Save){
+    $f=New-Object System.Windows.Forms.Form
+    $title=T 'import.title'; if($Save){ $title=T 'export.title' }
+    $f.Text=Protect-Ltr $title; $f.Font=$script:rowFont
+    $f.RightToLeft=[System.Windows.Forms.RightToLeft]::Yes; $f.RightToLeftLayout=$false
+    $f.FormBorderStyle=[System.Windows.Forms.FormBorderStyle]::FixedDialog
+    $f.StartPosition=[System.Windows.Forms.FormStartPosition]::CenterParent
+    $f.MinimizeBox=$false; $f.MaximizeBox=$false; $f.ShowInTaskbar=$false
+    $f.BackColor=[System.Drawing.Color]::FromArgb(32,32,32); $f.ForeColor=[System.Drawing.Color]::White
+    $f.ClientSize=New-Object System.Drawing.Size (S 900),(S 570)
+
+    $pathLabel=New-Object System.Windows.Forms.Label; $pathLabel.Text=T 'fileDialog.folderPath'
+    $pathLabel.Font=$script:capFont; $pathLabel.ForeColor=$f.ForeColor; $pathLabel.BackColor=$f.BackColor
+    $pathLabel.RightToLeft=[System.Windows.Forms.RightToLeft]::Yes; $pathLabel.TextAlign=[System.Drawing.ContentAlignment]::MiddleRight
+    $pathLabel.Location=New-Object System.Drawing.Point (S 14),(S 12); $pathLabel.Size=New-Object System.Drawing.Size (S 90),(S 28)
+    $pathBox=New-Object System.Windows.Forms.TextBox; $pathBox.Font=$script:capFont
+    $pathBox.BackColor=[System.Drawing.Color]::FromArgb(45,45,45); $pathBox.ForeColor=$f.ForeColor
+    $pathBox.RightToLeft=[System.Windows.Forms.RightToLeft]::No; $pathBox.Location=New-Object System.Drawing.Point (S 110),(S 12)
+    $pathBox.Size=New-Object System.Drawing.Size (S 550),(S 28)
+    $go=New-Object System.Windows.Forms.Button; $go.Text=T 'fileDialog.navigate'
+    $go.Location=New-Object System.Drawing.Point (S 670),(S 10); $go.Size=New-Object System.Drawing.Size (S 100),(S 32)
+    $up=New-Object System.Windows.Forms.Button; $up.Text=T 'fileDialog.up'
+    $up.Location=New-Object System.Drawing.Point (S 778),(S 10); $up.Size=New-Object System.Drawing.Size (S 108),(S 32)
+
+    $newFolder=New-Object System.Windows.Forms.Button; $newFolder.Text=T 'fileDialog.newFolder'
+    $newFolder.Location=New-Object System.Drawing.Point (S 778),(S 48); $newFolder.Size=New-Object System.Drawing.Size (S 108),(S 30)
+    $list=New-Object System.Windows.Forms.ListView
+    $list.Location=New-Object System.Drawing.Point (S 14),(S 84); $list.Size=New-Object System.Drawing.Size (S 872),(S 350)
+    $list.View=[System.Windows.Forms.View]::Details; $list.FullRowSelect=$true; $list.HideSelection=$false
+    $list.MultiSelect=$false; $list.GridLines=$false; $list.BorderStyle=[System.Windows.Forms.BorderStyle]::FixedSingle
+    $list.BackColor=[System.Drawing.Color]::FromArgb(45,45,45); $list.ForeColor=$f.ForeColor; $list.Font=$script:capFont
+    $list.RightToLeft=[System.Windows.Forms.RightToLeft]::No
+    [void]$list.Columns.Add((T 'fileDialog.fileName'),(S 660))
+    [void]$list.Columns.Add((T 'fileDialog.fileType'),(S 200))
+
+    $nameLabel=New-Object System.Windows.Forms.Label; $nameLabel.Text=T 'fileDialog.fileName'
+    $nameLabel.Font=$script:capFont; $nameLabel.ForeColor=$f.ForeColor; $nameLabel.BackColor=$f.BackColor
+    $nameLabel.RightToLeft=[System.Windows.Forms.RightToLeft]::Yes; $nameLabel.TextAlign=[System.Drawing.ContentAlignment]::MiddleRight
+    $nameLabel.Location=New-Object System.Drawing.Point (S 748),(S 442); $nameLabel.Size=New-Object System.Drawing.Size (S 138),(S 28)
+    $nameBox=New-Object System.Windows.Forms.TextBox; $nameBox.Font=$script:capFont
+    $nameBox.BackColor=[System.Drawing.Color]::FromArgb(45,45,45); $nameBox.ForeColor=$f.ForeColor
+    $nameBox.RightToLeft=[System.Windows.Forms.RightToLeft]::No
+    $nameBox.Location=New-Object System.Drawing.Point (S 14),(S 442); $nameBox.Size=New-Object System.Drawing.Size (S 720),(S 28)
+    $typeLabel=New-Object System.Windows.Forms.Label; $typeLabel.Text=(T 'fileDialog.fileType')+': '+(T 'fileDialog.filterLabel')
+    $typeLabel.Font=$script:capFont; $typeLabel.ForeColor=$script:F.TextSub; $typeLabel.BackColor=$f.BackColor
+    $typeLabel.RightToLeft=[System.Windows.Forms.RightToLeft]::Yes; $typeLabel.TextAlign=[System.Drawing.ContentAlignment]::MiddleLeft
+    $typeLabel.Location=New-Object System.Drawing.Point (S 14),(S 476); $typeLabel.Size=New-Object System.Drawing.Size (S 600),(S 24)
+
+    $action=New-Object System.Windows.Forms.Button; $action.Text=T 'fileDialog.open'; if($Save){ $action.Text=T 'fileDialog.save' }
+    $action.Location=New-Object System.Drawing.Point (S 642),(S 520); $action.Size=New-Object System.Drawing.Size (S 116),(S 34)
+    $cancel=New-Object System.Windows.Forms.Button; $cancel.Text=T 'fileDialog.cancel'
+    $cancel.Location=New-Object System.Drawing.Point (S 770),(S 520); $cancel.Size=New-Object System.Drawing.Size (S 116),(S 34)
+
+    $initial=Get-InvokerDocs
+    if(-not (Test-Path -LiteralPath $initial -PathType Container)){ $initial=[Environment]::GetFolderPath([Environment+SpecialFolder]::MyDocuments) }
+    $pathBox.Text=$initial
+    $f.Tag=@{Save=[bool]$Save;PathBox=$pathBox;NameBox=$nameBox;Items=$list;CurrentDirectory=$initial;Result=$null}
+    if($Save){ $nameBox.Text=T 'import.exportFile' }
+    $f.Controls.AddRange(@($pathLabel,$pathBox,$go,$up,$newFolder,$list,$nameLabel,$nameBox,$typeLabel,$action,$cancel))
+
+    $go.Add_Click({ $picker=$this.FindForm(); [void](Refresh-ArFilePicker $picker) })
+    $pathBox.Add_KeyDown({
+        param($s,$e)
+        if($e.KeyCode -eq [System.Windows.Forms.Keys]::Enter){
+            $e.Handled=$true; $e.SuppressKeyPress=$true
+            $picker=$this.FindForm(); [void](Refresh-ArFilePicker $picker)
+        }
+    })
+    $up.Add_Click({
+        $picker=$this.FindForm(); $st=$picker.Tag
+        try { $parent=[System.IO.Directory]::GetParent($st.CurrentDirectory); if($null -ne $parent){ $st.PathBox.Text=$parent.FullName; [void](Refresh-ArFilePicker $picker) } } catch {}
+    })
+    $newFolder.Add_Click({
+        $picker=$this.FindForm(); $st=$picker.Tag
+        $folderName=Show-ArNamePrompt $picker (T 'fileDialog.newFolderTitle') (T 'fileDialog.newFolderPrompt')
+        if([string]::IsNullOrWhiteSpace($folderName)){ return }
+        try { [void][System.IO.Directory]::CreateDirectory((Join-Path $st.CurrentDirectory $folderName)); [void](Refresh-ArFilePicker $picker) }
+        catch { [void](Show-ArMessage (T 'fileDialog.createFolderFailed' @($_.Exception.Message)) (T 'fileDialog.newFolderTitle')) }
+    })
+    $list.Add_SelectedIndexChanged({
+        $picker=$this.FindForm(); $st=$picker.Tag
+        if($this.SelectedItems.Count -eq 1 -and -not [System.IO.Directory]::Exists([string]$this.SelectedItems[0].Tag)){
+            $st.NameBox.Text=$this.SelectedItems[0].Text
+        }
+    })
+    $list.Add_DoubleClick({
+        $picker=$this.FindForm(); $st=$picker.Tag
+        if($this.SelectedItems.Count -ne 1){ return }
+        $selected=$this.SelectedItems[0]
+        if([System.IO.Directory]::Exists([string]$selected.Tag)){
+            $st.PathBox.Text=[string]$selected.Tag; [void](Refresh-ArFilePicker $picker)
+        } elseif(-not $st.Save){ $st.NameBox.Text=$selected.Text; Complete-ArFilePicker $picker }
+        else { $st.NameBox.Text=$selected.Text }
+    })
+    $list.Add_KeyDown({
+        param($s,$e)
+        if($e.KeyCode -ne [System.Windows.Forms.Keys]::Enter -or $s.SelectedItems.Count -ne 1){ return }
+        $picker=$s.FindForm(); $st=$picker.Tag; $selected=$s.SelectedItems[0]
+        if([System.IO.Directory]::Exists([string]$selected.Tag)){
+            $st.PathBox.Text=[string]$selected.Tag; [void](Refresh-ArFilePicker $picker)
+        } elseif(-not $st.Save){ $st.NameBox.Text=$selected.Text; Complete-ArFilePicker $picker }
+        else { $st.NameBox.Text=$selected.Text }
+        $e.Handled=$true; $e.SuppressKeyPress=$true
+    })
+    $nameBox.Add_KeyDown({
+        param($s,$e)
+        if($e.KeyCode -eq [System.Windows.Forms.Keys]::Enter){
+            $e.Handled=$true; $e.SuppressKeyPress=$true
+            $picker=$this.FindForm(); Complete-ArFilePicker $picker
+        }
+    })
+    $action.Add_Click({ $picker=$this.FindForm(); Complete-ArFilePicker $picker })
+    $cancel.Add_Click({ $picker=$this.FindForm(); $picker.DialogResult=[System.Windows.Forms.DialogResult]::Cancel; $picker.Close() })
+    $f.AcceptButton=$action; $f.CancelButton=$cancel
+    [void](Refresh-ArFilePicker $f)
+    $answer=$f.ShowDialog($Owner); $result=$null
+    if($answer -eq [System.Windows.Forms.DialogResult]::OK){ $result=$f.Tag.Result }
+    $f.Dispose()
+    return $result
+}
+function Localize-Status([string]$Text){
+    if($Text -eq 'Ready'){ return T 'status.ready' }
+    if($Text -eq 'No Brave policy set on this machine'){ return T 'status.noPolicy' }
+    $m=[regex]::Match($Text,'^Policy read from registry - (\d+) values found$')
+    if($m.Success){ return T 'status.policyRead' @($m.Groups[1].Value) }
+    $m=[regex]::Match($Text,'Exported (\d+) policies')
+    if($m.Success){ $Text=[regex]::Replace($Text,'Exported (\d+) policies',[System.Text.RegularExpressions.MatchEvaluator]{ param($x) T 'status.exported' @($x.Groups[1].Value) },1) }
+    if($Text.StartsWith('Export failed - ')){ return T 'status.exportFailed' }
+    $Text=[regex]::Replace($Text,'Applied (\d+) policies\. Restart Brave, then check brave://policy\.',[System.Text.RegularExpressions.MatchEvaluator]{ param($x) T 'status.applied' @($x.Groups[1].Value) })
+    $Text=[regex]::Replace($Text,'Failed to write: (.+?)\. Applied (\d+) policies\.',[System.Text.RegularExpressions.MatchEvaluator]{ param($x) T 'status.applyFailed' @($x.Groups[1].Value,$x.Groups[2].Value) })
+    $Text=[regex]::Replace($Text,'Left alone because the list on disk is not the one SlimBrave writes: (.+?)\.',[System.Text.RegularExpressions.MatchEvaluator]{ param($x) T 'status.skippedLists' @($x.Groups[1].Value) })
+    $Text=[regex]::Replace($Text,'Reset\. Only keys SlimBrave Neo manages were removed\.',[System.Text.RegularExpressions.MatchEvaluator]{ param($x) T 'status.reset' })
+    $Text=[regex]::Replace($Text,'Left (\d+) externally-managed list policies? alone\.',[System.Text.RegularExpressions.MatchEvaluator]{ param($x) T 'status.resetSkipped' @($x.Groups[1].Value) })
+    $Text=[regex]::Replace($Text,'Imported from (.+?)(?= Left unmanaged| Ignored|$)',[System.Text.RegularExpressions.MatchEvaluator]{ param($x) T 'import.lead' @($x.Groups[1].Value) })
+    $pairs=@(
+        @(' Left unmanaged, because names are case-sensitive: ', ' '+[char]0x2014+' '+(T 'import.left')+' '+(T 'import.why.case')+': '),
+        @(' Left unmanaged, because the value is not one this policy accepts: ', ' '+[char]0x2014+' '+(T 'import.left')+' '+(T 'import.why.value')+': '),
+        @(' Left unmanaged, because no row sets that value: ', ' '+[char]0x2014+' '+(T 'import.left')+' '+(T 'import.why.noRow')+': '),
+        @(' Left unmanaged, because SlimBrave Neo no longer offers it: ', ' '+[char]0x2014+' '+(T 'import.left')+' '+(T 'import.why.retired')+': '),
+        @(' Left unmanaged, because SlimBrave Neo does not offer it: ', ' '+[char]0x2014+' '+(T 'import.left')+' '+(T 'import.why.unknown')+': '),
+        @(' Ignored, because it is not a SlimBrave Neo setting: ', ' '+[char]0x2014+' '+(T 'import.ignored')+' '+(T 'import.why.notSetting')+': '),
+        @(' Left unmanaged, because it is mutually exclusive with another imported row: ', ' '+[char]0x2014+' '+(T 'import.left')+' '+(T 'import.why.conflict')+': ')
+    )
+    foreach($pair in $pairs){ $Text=$Text.Replace([string]$pair[0],[string]$pair[1]) }
+    $Text=[regex]::Replace($Text,' and (\d+) more',[System.Text.RegularExpressions.MatchEvaluator]{ param($x) T 'import.more' @($x.Groups[1].Value) })
+    $m=[regex]::Match($Text,'Import failed - (.+)$')
+    if($m.Success){
+        $why=$m.Groups[1].Value
+        if($why -eq 'not a SlimBrave config'){ $why=T 'import.notConfig' }
+        elseif($why -eq 'no Features block'){ $why=T 'import.noFeatures' }
+        elseif($why -eq 'a key is empty'){ $why=T 'import.invalidConfig' }
+        elseif($why.StartsWith('keys differ only in letter case')){ $why=T 'import.duplicateKeys' }
+        elseif($why -match 'not a SlimBrave config \(found (.+?); names are case-sensitive\)'){ $why=T 'import.wrongCase' @($Matches[1]) }
+        else {
+            $p=$script:locale.ui.importReasons.PSObject.Properties[$why]
+            if($null -ne $p){ $why=[string]$p.Value } else { $why=T 'import.invalidConfig' }
+        }
+        $Text=T 'status.importFailed' @($why)
+    }
+    $Text=$Text.Replace('Close Brave fully and run this again to clear leaked profile prefs - Brave is running, and it would overwrite the fix on its next save.',(T 'status.repairSkippedRunning'))
+    $Text=[regex]::Replace($Text,'Also cleaned (\d+) leaked profile prefs? from your Brave profile\.',[System.Text.RegularExpressions.MatchEvaluator]{ param($x) T 'status.repairSummary' @($x.Groups[1].Value) })
+    $Text=[regex]::Replace($Text,'Failed to clean (\d+) profiles?; check ownership of (.+?)\.',[System.Text.RegularExpressions.MatchEvaluator]{ param($x) (T 'status.repairFailed' @($x.Groups[1].Value))+' '+$x.Groups[2].Value+'.' })
+    return Protect-Ltr $Text
+}
+
+
 $isAdmin = (New-Object Security.Principal.WindowsPrincipal(
     [Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -33,19 +400,11 @@ if (-not $isAdmin) {
     # the relaunched copy is still not elevated (UAC off and a standard
     # account, for one), and relaunching again would loop without end.
     if (-not [string]::IsNullOrWhiteSpace($OriginalSid)) {
-        [void][System.Windows.Forms.MessageBox]::Show(
-            'SlimBrave relaunched itself to get Administrator rights, but the new window is still not elevated, so it stopped instead of relaunching again. Run it from an administrator account.',
-            'Not elevated',
-            [System.Windows.Forms.MessageBoxButtons]::OK,
-            [System.Windows.Forms.MessageBoxIcon]::Error)
+        [void](Show-ArMessage (T 'startup.notElevatedAfterRelaunch') (T 'dialog.notElevated'))
         exit 1
     }
     if ([string]::IsNullOrWhiteSpace($script:selfPath)) {
-        [void][System.Windows.Forms.MessageBox]::Show(
-            "Run this from a saved .ps1 file so it can relaunch itself as Administrator.",
-            "Cannot determine script path",
-            [System.Windows.Forms.MessageBoxButtons]::OK,
-            [System.Windows.Forms.MessageBoxIcon]::Error)
+        [void](Show-ArMessage (T 'startup.scriptPathMissing') (T 'dialog.startupError'))
         exit 1
     }
     try {
@@ -63,11 +422,7 @@ if (-not $isAdmin) {
         # so without this the original would exit silently and look broken.
         # Report the actual error: a blocked or missing powershell.exe is not
         # the user clicking No, and a wrapper needs a non-zero exit either way.
-        [void][System.Windows.Forms.MessageBox]::Show(
-            "Could not relaunch as Administrator: $($_.Exception.Message)`n`nApply and Reset need elevation to write machine policy.",
-            "Not elevated",
-            [System.Windows.Forms.MessageBoxButtons]::OK,
-            [System.Windows.Forms.MessageBoxIcon]::Warning)
+        [void](Show-ArMessage (T 'startup.elevationFailed' @((T 'error.elevationReason'))) (T 'dialog.notElevated'))
         exit 1
     }
     exit
@@ -762,7 +1117,16 @@ foreach ($cat in $categories) {
         $script:state["$ci.$ri"] = @{ On = $false; Sel = 0 }
         $ri++
     }
-    $script:cats += [pscustomobject]@{ name = [string]$cat.Name; rows = $rows }
+    $script:cats += [pscustomobject]@{ name = [string]$cat.Name; displayName = (Get-ArCategory ([string]$cat.Name)); rows = $rows }
+    foreach($row in $rows){
+        $translation=$script:locale.features.PSObject.Properties[$row.name]
+        if($null -eq $translation){ throw "Missing Arabic policy translation: $($row.name)" }
+        $row | Add-Member -NotePropertyName displayName -NotePropertyValue (Protect-Ltr ([string]$translation.Value.label))
+        $row | Add-Member -NotePropertyName displayFull -NotePropertyValue (Protect-Ltr ([string]$translation.Value.description))
+        $short=[string]$translation.Value.description
+        $dot=$short.IndexOf('. '); if($dot -gt 0){ $short=$short.Substring(0,$dot) }
+        $row | Add-Member -NotePropertyName displayShort -NotePropertyValue (Protect-Ltr $short)
+    }
     $ci++
 }
 
@@ -783,8 +1147,8 @@ foreach ($name in $script:embeddedPresets.Keys) {
     $blurb = ""
     if ($script:presetBlurbs.ContainsKey($name)) { $blurb = $script:presetBlurbs[$name] }
     $script:presets += [pscustomobject]@{
-        name     = ($name -replace ' Preset$', '')
-        blurb    = $blurb
+        name     = (Protect-Ltr ([string]$script:locale.presets.PSObject.Properties[$name].Value.name))
+        blurb    = (Protect-Ltr ([string]$script:locale.presets.PSObject.Properties[$name].Value.description))
         count    = $count
         features = $obj.Features
         dns      = [string]$obj.DnsMode
@@ -1195,11 +1559,7 @@ function Invoke-ApplyPolicy {
     if ($needsTemplate) {
         $check = Test-DohTemplate $script:dnsState.Tmpl
         if (-not $check.Ok) {
-            [void][System.Windows.Forms.MessageBox]::Show(
-                "$($check.Reason)`n`nMode '$mode' sends DNS over HTTPS only - with no working resolver, nothing resolves at all, and the setting cannot be changed from brave://settings because it is machine policy.",
-                "Check the DoH template",
-                [System.Windows.Forms.MessageBoxButtons]::OK,
-                [System.Windows.Forms.MessageBoxIcon]::Warning)
+            [void](Show-ArMessage (T 'dialog.dohTemplateWarning' @((Get-ArDnsMode $mode),(Get-ArDnsReason $check.Reason),(Protect-Ltr $script:dnsState.Tmpl))) (T 'dialog.dohValidation'))
             return $false
         }
         # write the sanitised value, not the raw keystrokes
@@ -1210,11 +1570,7 @@ function Invoke-ApplyPolicy {
     # block - pick custom, mistype, switch to off, and Apply died with the
     # only remedy behind a greyed-out control.
     if (-not (Test-Elevated)) {
-        [void][System.Windows.Forms.MessageBox]::Show(
-            "Writing machine policy needs Administrator. Relaunch elevated to apply.",
-            "Not elevated",
-            [System.Windows.Forms.MessageBoxButtons]::OK,
-            [System.Windows.Forms.MessageBoxIcon]::Warning)
+        [void](Show-ArMessage (T 'startup.applyNeedAdmin') (T 'dialog.notElevated'))
         return $false
     }
     if (-not (Test-Path $script:machineReg)) {
@@ -1327,11 +1683,7 @@ function Invoke-ResetPolicy {
     # Scoped to keys this tool manages. A recursive delete of the hive would
     # take out GPO-set policies SlimBrave never wrote - the v2.0.0 bug.
     if (-not (Test-Elevated)) {
-        [void][System.Windows.Forms.MessageBox]::Show(
-            "Removing machine policy needs Administrator. Relaunch elevated to reset.",
-            "Not elevated",
-            [System.Windows.Forms.MessageBoxButtons]::OK,
-            [System.Windows.Forms.MessageBoxIcon]::Warning)
+        [void](Show-ArMessage (T 'startup.resetNeedAdmin') (T 'dialog.notElevated'))
         return $false
     }
     $uniqueKeys = (Get-AllRows | ForEach-Object { $_.key } | Select-Object -Unique)
@@ -1964,9 +2316,15 @@ $script:navGlyphs = @([char]0xE9D9, [char]0xE72E, [char]0xE71D, [char]0xE8D7,
 # StringFormat that renders "&" literally instead of eating it as a mnemonic
 $script:SF = New-Object System.Drawing.StringFormat
 $script:SF.HotkeyPrefix = [System.Drawing.Text.HotkeyPrefix]::None
+$script:SF.FormatFlags=[System.Drawing.StringFormatFlags]::DirectionRightToLeft
 $script:SFw = New-Object System.Drawing.StringFormat
 $script:SFw.HotkeyPrefix = [System.Drawing.Text.HotkeyPrefix]::None
+$script:SFw.FormatFlags=[System.Drawing.StringFormatFlags]::DirectionRightToLeft
+$script:SFw.Alignment=[System.Drawing.StringAlignment]::Near
 $script:SFw.Trimming = [System.Drawing.StringTrimming]::Word
+$script:SFcenter = New-Object System.Drawing.StringFormat $script:SF
+$script:SFcenter.Alignment=[System.Drawing.StringAlignment]::Center
+$script:SFcenter.LineAlignment=[System.Drawing.StringAlignment]::Center
 
 function Add-RoundedPath([System.Drawing.Drawing2D.GraphicsPath]$path,[System.Drawing.RectangleF]$r,[float]$rad){
     $d=$rad*2
@@ -2013,10 +2371,12 @@ public class DarkMenuColors : ProfessionalColorTable {
 [System.Windows.Forms.Application]::add_ThreadException([System.Threading.ThreadExceptionEventHandler]{
     param($sender,$e)
     [Console]::Error.WriteLine("SlimBrave Neo: error in a window handler, ignored - " + $e.Exception.Message)
+    try { [void](Show-ArMessage (T 'error.windowHandler') (T 'dialog.startupError')) } catch {}
 })
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = "SlimBrave Neo"
+$form.Text = T 'windowTitle'
+$form.RightToLeft=[System.Windows.Forms.RightToLeft]::Yes
 # Design size is 1180x760 at 96 DPI; scaled it is 1770x1140 at 150%, taller
 # than a 1080p work area, so the HEIGHT yields to the screen (the page is
 # AutoScroll and absorbs it; the bar keeps the bottom edge). Width cannot
@@ -2088,15 +2448,15 @@ catch { $script:iconFont = New-UiFont "Segoe UI" 10 }
 
 # --------------------------------------------------------------- nav rail
 $rail=New-Object System.Windows.Forms.Panel
-$rail.Location=New-Object System.Drawing.Point 0,0
+$rail.Location=New-Object System.Drawing.Point (S 930),0
 $rail.Size=New-Object System.Drawing.Size (S 250),$form.ClientSize.Height
 # Anchored: WinForms caps Form.Height at MaxWindowTrackSize in the setter while
 # ClientSize still reports the request, so the derived sizes must follow the
 # client the OS actually grants, not the one asked for.
-$rail.Anchor=[System.Windows.Forms.AnchorStyles]"Top,Bottom,Left"
+$rail.Anchor=[System.Windows.Forms.AnchorStyles]"Top,Bottom,Right"
 $rail.BackColor=$F.Rail; Enable-DoubleBuffer $rail; $form.Controls.Add($rail); $rail.TabIndex=0
 
-$script:railTitleFont=New-UiFont "Segoe UI Semibold" 15
+$script:railTitleFont=New-UiFont "Segoe UI Semibold" 12
 $script:railSubFont=New-UiFont "Segoe UI" 9
 
 $railHead=New-Object System.Windows.Forms.Panel
@@ -2111,18 +2471,18 @@ $railHead.Add_Paint({
     $g.Clear($script:F.Rail)
     # accent-tinted app tile with the shield glyph, the same language the nav
     # items use, so the header reads as part of the list rather than a banner
-    $tile=New-Object System.Drawing.RectangleF (S 16),(S 8),(S 32),(S 32)
+    $tile=New-Object System.Drawing.RectangleF (S 200),(S 8),(S 32),(S 32)
     Fill-Round $g $tile (S 8) $script:F.AccentDim
     $ib=New-Object System.Drawing.SolidBrush $script:F.Accent
     $glyphFont=New-UiFont $script:iconFont.FontFamily 14
     $gl=[char]0xE72E
     $sz=$g.MeasureString($gl,$glyphFont,1000,$script:SF)
-    $g.DrawString($gl,$glyphFont,$ib,($tile.X+($tile.Width-$sz.Width)/2),($tile.Y+($tile.Height-$sz.Height)/2),$script:SF)
+    $g.DrawString($gl,$glyphFont,$ib,($tile.X+($tile.Width-$sz.Width)/2),($tile.Y+($tile.Height-$sz.Height)/2))
     $glyphFont.Dispose(); $ib.Dispose()
     $tb=New-Object System.Drawing.SolidBrush $script:F.Text
-    $g.DrawString("SlimBrave Neo",$script:railTitleFont,$tb,(S 58),(S 6),$script:SF); $tb.Dispose()
+    $g.DrawString((T 'windowTitle'),$script:railTitleFont,$tb,(New-Object System.Drawing.RectangleF (S 12),(S 2),(S 176),(S 30)),$script:SFw); $tb.Dispose()
     $sb=New-Object System.Drawing.SolidBrush $script:F.TextSub
-    $g.DrawString("Policy manager",$script:railSubFont,$sb,(S 60),(S 31),$script:SF); $sb.Dispose()
+    $g.DrawString((T 'railSubtitle'),$script:railSubFont,$sb,(New-Object System.Drawing.RectangleF (S 12),(S 28),(S 180),(S 22)),$script:SFw); $sb.Dispose()
 })
 $rail.Controls.Add($railHead)
 
@@ -2235,7 +2595,7 @@ function New-NavItem([int]$idx,[string]$name,[int]$y){
     $it=New-Object System.Windows.Forms.Panel
     $it.Location=New-Object System.Drawing.Point (S 8),$y
     $it.Size=New-Object System.Drawing.Size (S 234),(S 36)
-    $it.BackColor=$F.Rail; $it.Tag=@{Idx=$idx;Name=$name;Hot=$false}
+    $it.BackColor=$F.Rail; $it.Tag=@{Idx=$idx;Name=(Get-ArPage $name);Hot=$false}
     Enable-DoubleBuffer $it
     $it.Add_Paint({
         param($s,$e); $g=$e.Graphics
@@ -2248,17 +2608,17 @@ function New-NavItem([int]$idx,[string]$name,[int]$y){
             Fill-Round $g (New-Object System.Drawing.RectangleF 0,0,($s.Width-1),($s.Height-1)) (S 5) $c
         }
         if($isSel){ $b=New-Object System.Drawing.SolidBrush $script:F.Accent
-                    $g.FillRectangle($b,0,(S 10),(S 3),(S 16)); $b.Dispose() }
+                    $g.FillRectangle($b,($s.Width-(S 3)),(S 10),(S 3),(S 16)); $b.Dispose() }
         $glyph=[char]0xE713
         if($st.Idx -eq 0){ $glyph=[char]0xE7BE }
         elseif($st.Idx -eq 1){ $glyph=[char]0xE8FD }
         elseif(($st.Idx-2) -lt $script:navGlyphs.Count){ $glyph=$script:navGlyphs[$st.Idx-2] }
         else { $glyph=[char]0xE968 }
         $ib=New-Object System.Drawing.SolidBrush $script:F.Accent
-        $g.DrawString($glyph,$script:iconFont,$ib,(S 14),(S 8),$script:SF); $ib.Dispose()
+        $g.DrawString($glyph,$script:iconFont,$ib,(S 210),(S 8)); $ib.Dispose()
         $ink=$script:F.TextSub; if($isSel){$ink=$script:F.Text}
         $nb=New-Object System.Drawing.SolidBrush $ink
-        $g.DrawString($st.Name,$script:navFont,$nb,(S 44),(S 9),$script:SF); $nb.Dispose()
+        $g.DrawString($st.Name,$script:navFont,$nb,(New-Object System.Drawing.RectangleF (S 12),(S 4),(S 184),(S 28)),$script:SFw); $nb.Dispose()
         if($s.Focused){ Draw-FocusRing $g $s.Width $s.Height }
     })
     $it.Add_MouseEnter({$this.Tag.Hot=$true;$this.Invalidate()})
@@ -2269,7 +2629,7 @@ function New-NavItem([int]$idx,[string]$name,[int]$y){
     })
     Add-KeyActivation $it { param($s) Invoke-ClickOn $s }
     Enable-Focusable $it
-    $it.AccessibleName=$name; $it.AccessibleRole=[System.Windows.Forms.AccessibleRole]::ListItem
+    $it.AccessibleName=(Get-ArPage $name); $it.AccessibleRole=[System.Windows.Forms.AccessibleRole]::ListItem
     $it.Cursor=[System.Windows.Forms.Cursors]::Hand
     $rail.Controls.Add($it); return $it
 }
@@ -2281,18 +2641,20 @@ for($i=0;$i -lt $script:pages.Count;$i++){
 # --------------------------------------------------------------- header
 $crumb=New-Object System.Windows.Forms.Label
 $crumb.Font=$script:crumbFont; $crumb.ForeColor=$F.TextSub; $crumb.BackColor=$F.Bg
-$crumb.Location=New-Object System.Drawing.Point (S 282),(S 18); $crumb.AutoSize=$true
+$crumb.RightToLeft=[System.Windows.Forms.RightToLeft]::Yes; $crumb.TextAlign=[System.Drawing.ContentAlignment]::MiddleRight
+$crumb.Location=New-Object System.Drawing.Point (S 300),(S 18); $crumb.Size=New-Object System.Drawing.Size (S 560),(S 18)
 $crumb.UseMnemonic=$false; $form.Controls.Add($crumb)
 
 $pageTitle=New-Object System.Windows.Forms.Label
 $pageTitle.Font=$script:titleFont; $pageTitle.ForeColor=$F.Text; $pageTitle.BackColor=$F.Bg
-$pageTitle.Location=New-Object System.Drawing.Point (S 280),(S 38); $pageTitle.AutoSize=$true
+$pageTitle.RightToLeft=[System.Windows.Forms.RightToLeft]::Yes; $pageTitle.TextAlign=[System.Drawing.ContentAlignment]::MiddleRight
+$pageTitle.Location=New-Object System.Drawing.Point (S 300),(S 38); $pageTitle.Size=New-Object System.Drawing.Size (S 560),(S 32)
 $pageTitle.UseMnemonic=$false; $form.Controls.Add($pageTitle)
 
 # Search box. Sits in the header so it is reachable from any page, not just
 # All Options - a policy you cannot name is exactly the one you need to find.
 $searchHost=New-Object System.Windows.Forms.Panel
-$searchHost.Location=New-Object System.Drawing.Point (S 880),(S 34)
+$searchHost.Location=New-Object System.Drawing.Point (S 10),(S 34)
 $searchHost.Size=New-Object System.Drawing.Size (S 272),(S 32)
 $searchHost.BackColor=$F.Bg
 Enable-DoubleBuffer $searchHost
@@ -2308,10 +2670,10 @@ $searchHost.Add_Paint({
     Stroke-Round $g $r (S 4) $edge
     $ib=New-Object System.Drawing.SolidBrush $script:F.TextSub
     $gl=[char]0xE721
-    $g.DrawString($gl,$script:iconFont,$ib,(S 9),(S 7),$script:SF); $ib.Dispose()
+    $g.DrawString($gl,$script:iconFont,$ib,(S 238),(S 7)); $ib.Dispose()
     if(-not $script:searchBox -or [string]::IsNullOrEmpty($script:searchBox.Text)){
         $pb=New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(110,110,110))
-        $g.DrawString("Search policies and descriptions",$script:capFont,$pb,(S 34),(S 9),$script:SF)
+        $g.DrawString((T 'searchHint'),$script:capFont,$pb,(New-Object System.Drawing.RectangleF (S 12),(S 6),(S 218),(S 20)),$script:SFw)
         $pb.Dispose()
     }
 })
@@ -2322,15 +2684,18 @@ $script:searchBox.BorderStyle=[System.Windows.Forms.BorderStyle]::None
 $script:searchBox.Font=$script:rowFont
 $script:searchBox.BackColor=$F.Row
 $script:searchBox.ForeColor=$F.Text
-$script:searchBox.Location=New-Object System.Drawing.Point (S 34),(S 8)
-$script:searchBox.Size=New-Object System.Drawing.Size (S 228),(S 20)
+$script:searchBox.Location=New-Object System.Drawing.Point (S 8),(S 8)
+$script:searchBox.Size=New-Object System.Drawing.Size (S 218),(S 20)
+$script:searchBox.RightToLeft=[System.Windows.Forms.RightToLeft]::Yes; $script:searchBox.TextAlign=[System.Windows.Forms.HorizontalAlignment]::Right
+$script:searchBox.CreateControl()
+[SlimBrave.ConsoleWindow]::SetCueBanner($script:searchBox.Handle,(T 'searchHint'))
 $searchHost.Controls.Add($script:searchBox)
 $script:searchBox.Add_GotFocus({ $searchHost.Invalidate() })
 $script:searchBox.Add_LostFocus({ $searchHost.Invalidate() })
-$script:searchBox.AccessibleName="Search policies and descriptions"
+$script:searchBox.AccessibleName=T 'searchHint'
 
 $page=New-Object System.Windows.Forms.Panel
-$page.Location=New-Object System.Drawing.Point (S 270),(S 80)
+$page.Location=New-Object System.Drawing.Point (S 10),(S 80)
 $page.Size=New-Object System.Drawing.Size (S 900),($form.ClientSize.Height-(S 152))   # 80 above, 68 bar, 4 gap
 $page.Anchor=[System.Windows.Forms.AnchorStyles]"Top,Bottom,Left"
 $page.BackColor=$F.Bg; $page.AutoScroll=$true
@@ -2338,11 +2703,11 @@ Enable-DoubleBuffer $page; $form.Controls.Add($page); $page.TabIndex=2
 
 # --------------------------------------------------------------- action bar
 $bar=New-Object System.Windows.Forms.Panel
-$bar.Location=New-Object System.Drawing.Point (S 250),($form.ClientSize.Height-(S 68))
+$bar.Location=New-Object System.Drawing.Point 0,($form.ClientSize.Height-(S 68))
 $bar.Size=New-Object System.Drawing.Size (S 930),(S 68)
 $bar.Anchor=[System.Windows.Forms.AnchorStyles]"Bottom,Left"
 $bar.BackColor=$F.Bar; Enable-DoubleBuffer $bar; $form.Controls.Add($bar); $bar.TabIndex=3
-$script:statusText="Ready"
+$script:statusText=T 'status.ready'
 $script:BAR_PAD=S 20   # status text left margin, button row right margin
 $script:BAR_GAP=S 8    # between buttons
 $script:barButtonsLeft=$bar.Width   # x of the leftmost button, set once the row is built
@@ -2406,7 +2771,8 @@ function Set-Status([string]$t){
     # page above gives up the room (it is AutoScroll, nothing is lost) and the
     # buttons stay centred. At two lines or fewer the bar is its usual S 68,
     # so ordinary messages change nothing.
-    $script:statusText=$t
+    $t=Localize-Status $t
+    $script:statusText=Protect-Ltr $t
     $room=$script:barButtonsLeft-(2*$script:BAR_PAD)
     $need=S 68
     if($room -gt 0){
@@ -2430,10 +2796,10 @@ function Set-Status([string]$t){
 
 function New-BarButton([string]$label,[bool]$accent){
     $b=New-Object System.Windows.Forms.Panel
-    $w=[int]([System.Windows.Forms.TextRenderer]::MeasureText($label,$script:btnFont).Width+(S 34))
+    $display=T ('buttons.'+$label); $w=[int]([System.Windows.Forms.TextRenderer]::MeasureText($display,$script:btnFont).Width+(S 34))
     $b.Location=New-Object System.Drawing.Point 0,(S 18)   # x is placed by the caller once the width is known
     $b.Size=New-Object System.Drawing.Size $w,(S 32)
-    $b.BackColor=$F.Bar; $b.Tag=@{L=$label;A=$accent;Hot=$false}
+    $b.BackColor=$F.Bar; $b.Tag=@{L=$label;Display=(T ('buttons.'+$label));A=$accent;Hot=$false}
     Enable-DoubleBuffer $b
     $b.Add_Paint({
         param($s,$e); $g=$e.Graphics
@@ -2449,8 +2815,8 @@ function New-BarButton([string]$label,[bool]$accent){
             Fill-Round $g $r (S 4) $c; Stroke-Round $g $r (S 4) $script:F.RowEdge; $ink=$script:F.Text
         }
         $tb=New-Object System.Drawing.SolidBrush $ink
-        $sz=$g.MeasureString($s.Tag.L,$script:btnFont,1000,$script:SF)
-        $g.DrawString($s.Tag.L,$script:btnFont,$tb,(($s.Width-$sz.Width)/2),(($s.Height-$sz.Height)/2),$script:SF)
+        $buttonText=New-Object System.Drawing.RectangleF (S 4),(S 2),($s.Width-(S 8)),($s.Height-(S 4))
+        $g.DrawString($s.Tag.Display,$script:btnFont,$tb,$buttonText,$script:SFcenter)
         $tb.Dispose()
         # accent pen on the accent fill is invisible: the ring takes the ink
         if($s.Focused){ Draw-FocusRing $g $s.Width $s.Height $(if($s.Tag.A){$ink}else{$script:F.Accent}) }
@@ -2461,19 +2827,13 @@ function New-BarButton([string]$label,[bool]$accent){
         switch($this.Tag.L){
             "Apply Settings" { if(Invoke-ApplyPolicy){ $script:applied=Get-StateSnapshot; Refresh-View } }
             "Reset" {
-                $ans=[System.Windows.Forms.MessageBox]::Show(
-                    "Remove every policy SlimBrave Neo manages? Policies set by group policy or another tool are left alone.",
-                    "Confirm reset",[System.Windows.Forms.MessageBoxButtons]::YesNo,
-                    [System.Windows.Forms.MessageBoxIcon]::Warning)
+                $ans=Show-ArMessage (T 'dialog.resetQuestion') (T 'dialog.resetConfirm') -Confirm
                 if($ans -eq "Yes"){ if(Invoke-ResetPolicy){ $script:applied=Get-StateSnapshot; Refresh-View } }
             }
             "Re-sync" { Sync-FromRegistry; $script:applied=Get-StateSnapshot; Refresh-View }
             "Export" {
-                $dlg=New-Object System.Windows.Forms.SaveFileDialog
-                $dlg.Filter="JSON files (*.json)|*.json"
-                $dlg.InitialDirectory=Get-InvokerDocs
-                $dlg.FileName="SlimBraveNeoSettings.json"
-                if($dlg.ShowDialog() -eq "OK"){
+                $owner=$this.FindForm(); $filePath=Show-ArFilePicker -Owner $owner -Save
+                if($filePath){
                     $feat=@{}
                     foreach($row in Get-AllRows){
                         $v=Get-RowPolicyValue $row
@@ -2497,7 +2857,7 @@ function New-BarButton([string]$label,[bool]$accent){
                     # console text, and Set-Status repaints the bar.
                     $err=$null
                     try{
-                        [System.IO.File]::WriteAllText($dlg.FileName,
+                        [System.IO.File]::WriteAllText($filePath,
                             ($out | ConvertTo-Json -Depth 5),
                             (New-Object System.Text.UTF8Encoding $false))
                     } catch { $err=$_.Exception.Message }
@@ -2506,10 +2866,8 @@ function New-BarButton([string]$label,[bool]$accent){
                 }
             }
             "Import" {
-                $dlg=New-Object System.Windows.Forms.OpenFileDialog
-                $dlg.Filter="JSON files (*.json)|*.json"
-                $dlg.InitialDirectory=Get-InvokerDocs
-                if($dlg.ShowDialog() -eq "OK"){
+                $owner=$this.FindForm(); $filePath=Show-ArFilePicker -Owner $owner
+                if($filePath){
                     $ok=$false
                     # Import-PresetIntoState clears every row before it reads the
                     # file, so anything that throws part-way would leave the
@@ -2530,7 +2888,7 @@ function New-BarButton([string]$label,[bool]$accent){
                         # ReadAllText reads UTF-8 by default and honours a UTF-8,
                         # UTF-16 or UTF-32 BOM, so the BOM-less UTF-8 Export writes
                         # and older UTF-16 exports both read back unchanged.
-                        $cfg=[System.IO.File]::ReadAllText($dlg.FileName) | ConvertFrom-Json
+                        $cfg=[System.IO.File]::ReadAllText($filePath) | ConvertFrom-Json
                         # Features, DnsMode and DnsTemplates count only in their
                         # exact letter case, as in the Python scripts.
                         $field=Read-ImportFields $cfg $top
@@ -2581,7 +2939,7 @@ function New-BarButton([string]$label,[bool]$accent){
                     if($ok){
                         Refresh-View
                         # The file's name is escaped as the Python scripts escape it.
-                        $lead="Imported from "+(Format-ImportFileName ([System.IO.Path]::GetFileName($dlg.FileName)))
+                        $lead="Imported from "+(Format-ImportFileName ([System.IO.Path]::GetFileName($filePath)))
                         $tail=''
                         # Everything the file carries that nothing took, in the
                         # Python scripts' reasons and fixed order, each clause in
@@ -2627,7 +2985,7 @@ function New-BarButton([string]$label,[bool]$accent){
     })
     Add-KeyActivation $b { param($s) Invoke-ClickOn $s }
     Enable-Focusable $b
-    $b.AccessibleName=$label; $b.AccessibleRole=[System.Windows.Forms.AccessibleRole]::PushButton
+    $b.AccessibleName=$b.Tag.Display; $b.AccessibleRole=[System.Windows.Forms.AccessibleRole]::PushButton
     $b.Cursor=[System.Windows.Forms.Cursors]::Hand
     $bar.Controls.Add($b); return $b
 }
@@ -2647,11 +3005,11 @@ $script:barButtonsLeft=$bx+$script:BAR_GAP
 # --------------------------------------------------------------- rows
 $script:rowPanels=@()
 $script:COLLAPSED=S 64
-$script:EXP_X=S 690        # chevron column on toggle rows
-$script:EXP_X_CHOICE=S 596 # chevron column on dropdown rows
-$script:DD_X=S 640         # dropdown control left edge
+$script:EXP_X=S 210        # chevron column on toggle rows
+$script:EXP_X_CHOICE=S 210 # chevron column on dropdown rows
+$script:DD_X=S 20          # dropdown control left edge
 $script:DD_W=S 180         # dropdown control width
-$script:TG_X=S 768         # toggle pill left edge
+$script:TG_X=S 20          # toggle pill left edge
 $script:TG_Y=S 22          # toggle pill top
 $script:TG_W=S 44
 $script:TG_H=S 20
@@ -2662,8 +3020,7 @@ function Get-CapWidth($isChoice){
     # Choice rows lose ~100px to the dropdown, so a fixed character count
     # cannot serve both - it either wastes space on toggles or overruns
     # into the dropdown on permissions rows.
-    if($isChoice){ return ($script:EXP_X_CHOICE-(S 34)) }
-    return ($script:EXP_X-(S 34))
+    return (S 570)
 }
 
 function Fit-Text([System.Drawing.Graphics]$g,[string]$text,[System.Drawing.Font]$font,[int]$w){
@@ -2685,8 +3042,8 @@ function Zone-Of($panel,[int]$x,[int]$y){
     # MouseMove, taking an HDC each time. Cache it on the panel's own Tag.
     if($null -eq $st.HasExp){
         $g2=$panel.CreateGraphics()
-        $st.HasExp = [bool]($st.Row.full -and ($st.Row.full -ne $st.Row.short -or
-            $g2.MeasureString($st.Row.short,$script:capFont,10000,$script:SF).Width -gt (Get-CapWidth $st.IsChoice)))
+        $st.HasExp = [bool]($st.Row.displayFull -and ($st.Row.displayFull -ne $st.Row.displayShort -or
+            $g2.MeasureString($st.Row.displayShort,$script:capFont,10000,$script:SF).Width -gt (Get-CapWidth $st.IsChoice)))
         $g2.Dispose()
     }
     $hasExp = $st.HasExp
@@ -2711,7 +3068,7 @@ function New-FluentRow($row,[int]$y){
     $p.BackColor=$F.Bg
     $isChoice=($null -ne $row.PSObject.Properties['choices'])
     $p.Tag=@{Row=$row;Hot=$false;IsChoice=$isChoice;Open=$false;Zone=''}
-    $p.AccessibleName=$row.name; $p.AccessibleDescription=$row.full
+    $p.AccessibleName=$row.displayName; $p.AccessibleDescription=$row.displayFull
     $p.AccessibleRole=$(if($isChoice){[System.Windows.Forms.AccessibleRole]::ComboBox}else{[System.Windows.Forms.AccessibleRole]::CheckButton})
     Enable-DoubleBuffer $p
     $p.Add_Paint({
@@ -2725,22 +3082,22 @@ function New-FluentRow($row,[int]$y){
         $hi=New-Object System.Drawing.Pen $script:F.RowTopHi
         $g.DrawLine($hi,(S 7),1,($s.Width-(S 8)),1); $hi.Dispose()
         $tb=New-Object System.Drawing.SolidBrush $script:F.Text
-        $g.DrawString($st.Row.name,$script:rowFont,$tb,(S 18),(S 11),$script:SF); $tb.Dispose()
+        $g.DrawString($st.Row.displayName,$script:rowFont,$tb,(New-Object System.Drawing.RectangleF (S 244),(S 6),(S 570),(S 26)),$script:SFw); $tb.Dispose()
         $cb=New-Object System.Drawing.SolidBrush $script:F.TextSub
         if($st.Open){
             $wcol=$script:EXP_X; if($st.IsChoice){ $wcol=$script:EXP_X_CHOICE }
-            $rect=New-Object System.Drawing.RectangleF (S 18),(S 33),($wcol-(S 30)),($s.Height-(S 42))
-            $g.DrawString($st.Row.full,$script:capFont,$cb,$rect,$script:SFw)
+            $rect=New-Object System.Drawing.RectangleF (S 225),(S 33),(S 590),($s.Height-(S 42))
+            $g.DrawString($st.Row.displayFull,$script:capFont,$cb,$rect,$script:SFw)
         } else {
             $avail=Get-CapWidth $st.IsChoice
-            $short=Fit-Text $g $st.Row.short $script:capFont $avail
-            $g.DrawString($short,$script:capFont,$cb,(S 18),(S 34),$script:SF)
+            $short=Fit-Text $g $st.Row.displayShort $script:capFont $avail
+            $g.DrawString($short,$script:capFont,$cb,(New-Object System.Drawing.RectangleF (S 225),(S 30),(S 590),(S 24)),$script:SFw)
         }
         $cb.Dispose()
         # expander chevron, only when there is more to show
         $avail2=Get-CapWidth $st.IsChoice
-        $truncated=($g.MeasureString($st.Row.short,$script:capFont,10000,$script:SF).Width -gt $avail2)
-        if($st.Row.full -and ($st.Row.full -ne $st.Row.short -or $truncated)){
+        $truncated=($g.MeasureString($st.Row.displayShort,$script:capFont,10000,$script:SF).Width -gt $avail2)
+        if($st.Row.displayFull -and ($st.Row.displayFull -ne $st.Row.displayShort -or $truncated)){
             $ecol=$script:EXP_X; if($st.IsChoice){ $ecol=$script:EXP_X_CHOICE }
             $ex=New-Object System.Drawing.RectangleF $ecol,(S 18),(S 26),(S 26)
             if($st.Zone -eq "exp"){ Fill-Round $g $ex (S 4) $script:F.RowTopHi }
@@ -2772,7 +3129,7 @@ function New-FluentRow($row,[int]$y){
             Stroke-Round $g $dr (S 4) $edge
             $ink=$script:F.Text; if($managed){ $ink=$script:F.Accent }
             $vb=New-Object System.Drawing.SolidBrush $ink
-            $g.DrawString($st.Row.choices[$script:state[$st.Row.Id].Sel][0],$script:rowFont,$vb,($dr.X+(S 12)),($dr.Y+(S 6)),$script:SF)
+            $g.DrawString((Get-ArChoice ([string]$st.Row.choices[$script:state[$st.Row.Id].Sel][0])),$script:rowFont,$vb,(New-Object System.Drawing.RectangleF ($dr.X+(S 8)),($dr.Y+(S 4)),($dr.Width-(S 32)),(S 22)),$script:SFw)
             $vb.Dispose()
             $ch=New-Object System.Drawing.Pen $ink,([float](1.6*$script:DPI))
             $cx2=$dr.Right-(S 24); $cy2=$dr.Y+(S 13)
@@ -2782,9 +3139,9 @@ function New-FluentRow($row,[int]$y){
                 [System.Drawing.PointF]::new(($cx2+(S 10)),$cy2)))
             $ch.Dispose()
         } else {
-            $word="Off"; if($script:state[$st.Row.Id].On){$word="On"}
+            $word=T 'toggleOff'; if($script:state[$st.Row.Id].On){$word=T 'toggleOn'}
             $wb=New-Object System.Drawing.SolidBrush $script:F.TextSub
-            $g.DrawString($word,$script:rowFont,$wb,(S 726),(S 21),$script:SF); $wb.Dispose()
+            $g.DrawString($word,$script:capFont,$wb,(New-Object System.Drawing.RectangleF (S 68),(S 17),(S 78),(S 26)),$script:SFw); $wb.Dispose()
             $tx=$script:TG_X;$ty=$script:TG_Y
             if($st.Zone -eq "ctl"){
                 $halo=New-Object System.Drawing.RectangleF ($tx-(S 6)),($ty-(S 6)),($script:TG_W+(S 12)),($script:TG_H+(S 12))
@@ -2817,7 +3174,7 @@ function New-FluentRow($row,[int]$y){
             if($st.Open){
                 $g=$s.CreateGraphics()
                 $wc=$script:EXP_X; if($st.IsChoice){ $wc=$script:EXP_X_CHOICE }
-                $sz=$g.MeasureString($st.Row.full,$script:capFont,($wc-(S 30)),$script:SFw)
+                $sz=$g.MeasureString($st.Row.displayFull,$script:capFont,(S 590),$script:SFw)
                 $g.Dispose()
                 $s.Height=[Math]::Max($script:COLLAPSED,[int]($sz.Height+(S 46)))
             } else { $s.Height=$script:COLLAPSED }
@@ -2840,7 +3197,7 @@ function New-FluentRow($row,[int]$y){
                     (New-Object DarkMenuColors))
                 $i=0
                 foreach($c in $st.Row.choices){
-                    $mi=$menu.Items.Add($c[0])
+                    $mi=$menu.Items.Add((Get-ArChoice ([string]$c[0])))
                     $mi.Tag=@{Row=$s;Idx=$i}
                     if($i -eq $script:state[$st.Row.Id].Sel){ $mi.ForeColor=$script:F.Accent }
                     $mi.Add_Click({
@@ -2975,13 +3332,21 @@ function New-SectionHeader([string]$text,[int]$y,[int]$count){
         $g.SmoothingMode=[System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
         $g.Clear($script:F.Bg)
         $tb=New-Object System.Drawing.SolidBrush $script:F.Text
-        $g.DrawString($s.Tag.T,$script:pTitle,$tb,(S 4),(S 12),$script:SF); $tb.Dispose()
-        $w=[int]($g.MeasureString($s.Tag.T,$script:pTitle,1000,$script:SF).Width)
+        $title=Get-ArCategory $s.Tag.T
+        $w=[int]($g.MeasureString($title,$script:pTitle,1000,$script:SFw).Width)
+        $right=S 820; $left=[Math]::Max((S 210),($right-$w))
+        $g.DrawString($title,$script:pTitle,$tb,(New-Object System.Drawing.RectangleF $left,(S 6),($right-$left),(S 28)),$script:SFw); $tb.Dispose()
         $cb=New-Object System.Drawing.SolidBrush $script:F.TextSub
-        if($s.Tag.N -gt 0){ $g.DrawString("$($s.Tag.N)",$script:capFont,$cb,($w+(S 12)),(S 16),$script:SF) }
+        $lineRight=$left-(S 12)
+        if($s.Tag.N -gt 0){
+            $countText=T 'policiesCount' @($s.Tag.N)
+            $countWidth=S 84; $countLeft=[Math]::Max((S 2),($left-$countWidth-(S 8)))
+            $g.DrawString($countText,$script:capFont,$cb,(New-Object System.Drawing.RectangleF $countLeft,(S 8),$countWidth,(S 24)),$script:SFw)
+            $lineRight=$countLeft-(S 10)
+        }
         $cb.Dispose()
         $p=New-Object System.Drawing.Pen $script:F.RowEdge
-        $g.DrawLine($p,($w+(S 34)),(S 24),(S 835),(S 24)); $p.Dispose()
+        $g.DrawLine($p,(S 2),(S 24),([Math]::Max((S 2),$lineRight)),(S 24)); $p.Dispose()
     })
     return $h
 }
@@ -3004,10 +3369,10 @@ function New-PresetCard($preset,[int]$y){
         $hi=New-Object System.Drawing.Pen $script:F.RowTopHi
         $g.DrawLine($hi,(S 7),1,($s.Width-(S 8)),1); $hi.Dispose()
         $tb=New-Object System.Drawing.SolidBrush $script:F.Text
-        $g.DrawString($st.P.name,$script:pTitle,$tb,(S 18),(S 14),$script:SF); $tb.Dispose()
+        $g.DrawString($st.P.name,$script:pTitle,$tb,(New-Object System.Drawing.RectangleF (S 128),(S 6),(S 690),(S 26)),$script:SFw); $tb.Dispose()
         $cb=New-Object System.Drawing.SolidBrush $script:F.TextSub
-        $g.DrawString($st.P.blurb,$script:capFont,$cb,(S 18),(S 40),$script:SF)
-        $g.DrawString("$($st.P.count) policies",$script:capFont,$cb,(S 18),(S 56),$script:SF); $cb.Dispose()
+        $g.DrawString($st.P.blurb,$script:capFont,$cb,(New-Object System.Drawing.RectangleF (S 128),(S 29),(S 690),(S 20)),$script:SFw)
+        $g.DrawString((T 'policiesCount' @($st.P.count)),$script:capFont,$cb,(New-Object System.Drawing.RectangleF (S 128),(S 50),(S 690),(S 20)),$script:SFw); $cb.Dispose()
         $bw=$script:PC_BW
         $br=New-Object System.Drawing.RectangleF $script:PC_BX,$script:PC_BY,$bw,$script:PC_BH
         $bg=$script:F.RowHot; if($st.Hot){$bg=$script:F.Accent}
@@ -3015,8 +3380,8 @@ function New-PresetCard($preset,[int]$y){
         if(-not $st.Hot){ Stroke-Round $g $br (S 4) $script:F.RowEdge }
         $ink=$script:F.Text; if($st.Hot){$ink=[System.Drawing.Color]::FromArgb(27,27,27)}
         $lb=New-Object System.Drawing.SolidBrush $ink
-        $sz=$g.MeasureString("Load",$script:btnFont,1000,$script:SF)
-        $g.DrawString("Load",$script:btnFont,$lb,($br.X+($bw-$sz.Width)/2),($br.Y+(S 7)),$script:SF); $lb.Dispose()
+        $loadText=T 'presetLoad'
+        $g.DrawString($loadText,$script:btnFont,$lb,$br,$script:SFcenter); $lb.Dispose()
         if($s.Focused){ Draw-FocusRing $g $s.Width $s.Height }
     })
     # Same zone discipline as the setting rows: loading a preset DISCARDS every
@@ -3034,14 +3399,14 @@ function New-PresetCard($preset,[int]$y){
         Invoke-MouseAt $s ($script:PC_BX+[int]($script:PC_BW/2)) ($script:PC_BY+[int]($script:PC_BH/2))
     }
     Enable-Focusable $p
-    $p.AccessibleName="Load $($preset.name) preset"; $p.AccessibleDescription=$preset.blurb
+    $p.AccessibleName=(T 'presetAccessible' @($preset.name)); $p.AccessibleDescription=$preset.blurb
     $p.AccessibleRole=[System.Windows.Forms.AccessibleRole]::PushButton
     $p.Add_MouseDown({
         param($s,$ev)
         if(-not (Test-InPresetButton $ev.X $ev.Y)){ return }
         Import-PresetIntoState $s.Tag.P
         Refresh-View
-        Set-Status "$($s.Tag.P.name) loaded - $($s.Tag.P.count) policies staged. Nothing is written until Apply."
+        Set-Status (T 'status.presetLoaded' @($s.Tag.P.name,$s.Tag.P.count))
     })
     return $p
 }
@@ -3049,7 +3414,7 @@ function New-PresetCard($preset,[int]$y){
 # Shared by New-PresetCard's Paint and its hit-testing. Kept as constants for
 # the same reason the row control columns are: when the drawn rect and the
 # clickable rect were computed separately, they drifted apart.
-$script:PC_BX = S 705
+$script:PC_BX = S 20
 $script:PC_BY = S 24
 $script:PC_BW = S 110
 $script:PC_BH = S 32
@@ -3062,7 +3427,7 @@ function Test-InPresetButton($x, $y) {
 # Script scope on purpose: the Leave handler fires long after Build-DnsPage
 # has returned, and a nested function is out of scope by then - every blur of
 # the template box threw CommandNotFoundException.
-$script:tmplHint = "https://dns.example/dns-query"
+$script:tmplHint = "https://cloudflare-dns.com/dns-query"
 function Sync-TmplHint($box){
     if($box.Focused){ return }
     if([string]::IsNullOrEmpty($box.Tag)){
@@ -3095,14 +3460,14 @@ function Build-DnsPage {
         $hi=New-Object System.Drawing.Pen $script:F.RowTopHi
         $g.DrawLine($hi,(S 7),1,($s.Width-(S 8)),1); $hi.Dispose()
         $tb=New-Object System.Drawing.SolidBrush $script:F.Text
-        $g.DrawString("DNS over HTTPS mode",$script:rowFont,$tb,(S 18),(S 18),$script:SF)
-        $g.DrawString("Custom template URL",$script:rowFont,$tb,(S 18),(S 92),$script:SF); $tb.Dispose()
+        $g.DrawString((T 'dnsModeLabel'),$script:rowFont,$tb,(New-Object System.Drawing.RectangleF (S 218),(S 10),(S 602),(S 30)),$script:SFw)
+        $g.DrawString((T 'dnsTemplateLabel'),$script:rowFont,$tb,(New-Object System.Drawing.RectangleF (S 218),(S 80),(S 602),(S 30)),$script:SFw); $tb.Dispose()
         $cb=New-Object System.Drawing.SolidBrush $script:F.TextSub
-        $g.DrawString("unmanaged writes no DNS policy, leaving Brave's own setting alone",$script:capFont,$cb,(S 18),(S 40),$script:SF)
+        $g.DrawString((T 'dnsUnmanagedNote'),$script:capFont,$cb,(New-Object System.Drawing.RectangleF (S 218),(S 35),(S 602),(S 26)),$script:SFw)
         $needs=($script:dnsModes[$script:dnsState.Mode] -eq "custom" -or $script:dnsModes[$script:dnsState.Mode] -eq "secure")
-        $note="Only used by the custom and secure modes"
-        if($needs){ $note="Required - secure DNS with no template resolves nothing" }
-        $g.DrawString($note,$script:capFont,$cb,(S 18),(S 114),$script:SF); $cb.Dispose()
+        $note=T 'dnsTemplateOnly'
+        if($needs){ $note=T 'dnsTemplateRequired' }
+        $g.DrawString($note,$script:capFont,$cb,(New-Object System.Drawing.RectangleF (S 218),(S 108),(S 602),(S 26)),$script:SFw); $cb.Dispose()
 
         # mode dropdown, same column and bounds rule as every other row
         $dr=New-Object System.Drawing.RectangleF $script:DD_X,(S 16),$script:DD_W,(S 30)
@@ -3114,7 +3479,7 @@ function Build-DnsPage {
         Stroke-Round $g $dr (S 4) $edge
         $ink=$script:F.Text; if($managed){ $ink=$script:F.Accent }
         $vb=New-Object System.Drawing.SolidBrush $ink
-        $g.DrawString($script:dnsModes[$script:dnsState.Mode],$script:rowFont,$vb,($dr.X+(S 12)),($dr.Y+(S 6)),$script:SF); $vb.Dispose()
+        $g.DrawString((Get-ArDnsMode $script:dnsModes[$script:dnsState.Mode]),$script:rowFont,$vb,(New-Object System.Drawing.RectangleF ($dr.X+(S 8)),($dr.Y+(S 4)),($dr.Width-(S 32)),(S 22)),$script:SFw); $vb.Dispose()
         $ch=New-Object System.Drawing.Pen $ink,([float](1.6*$script:DPI))
         $cx=$dr.Right-(S 24); $cy=$dr.Y+(S 13)
         $g.DrawLines($ch,[System.Drawing.PointF[]]@(
@@ -3136,10 +3501,12 @@ function Build-DnsPage {
     $tmpl.ForeColor=$F.Text
     $tmpl.Location=New-Object System.Drawing.Point ($script:DD_X+(S 8)),(S 96)
     $tmpl.Size=New-Object System.Drawing.Size ($script:DD_W-(S 16)),(S 20)
-    $tmpl.Text=""
+    $tmpl.Text=T 'dnsTemplateHint'
     $card.Controls.Add($tmpl)
     $card.Tag.Tmpl=$tmpl
-    $tmpl.AccessibleName="Custom template URL"
+    $tmpl.AccessibleName=T 'dnsTemplateLabel'
+    $tmpl.RightToLeft=[System.Windows.Forms.RightToLeft]::No
+    $tmpl.TextAlign=[System.Windows.Forms.HorizontalAlignment]::Left
 
     # .NET Framework has no PlaceholderText, so fake one: grey hint while the
     # box is empty and unfocused, cleared the moment the user types.
@@ -3179,7 +3546,7 @@ function Build-DnsPage {
         $menu.Renderer=New-Object System.Windows.Forms.ToolStripProfessionalRenderer((New-Object DarkMenuColors))
         $i=0
         foreach($m in $script:dnsModes){
-            $mi=$menu.Items.Add($m)
+            $mi=$menu.Items.Add((Get-ArDnsMode ([string]$m)))
             $mi.Tag=@{Card=$s;Idx=$i}
             if($i -eq $script:dnsState.Mode){ $mi.ForeColor=$script:F.Accent }
             $mi.Add_Click({
@@ -3190,7 +3557,7 @@ function Build-DnsPage {
                 $box.Enabled=($m -eq "custom" -or $m -eq "secure")
                 if(-not $box.Enabled){ $box.ForeColor=[System.Drawing.Color]::FromArgb(96,96,96) }
                 elseif(-not [string]::IsNullOrEmpty($box.Tag)){ $box.ForeColor=$script:F.Text }
-                Set-Status "DNS mode: $m"
+                Set-Status (T 'status.dnsMode' @((Get-ArDnsMode $m)))
                 $d.Card.Invalidate()
             })
             $i++
@@ -3204,7 +3571,7 @@ function Build-DnsPage {
     # child, follows it in Tab order.
     Add-KeyActivation $card { param($s) Invoke-MouseAt $s ($script:DD_X+[int]($script:DD_W/2)) (S 31) }
     Enable-Focusable $card
-    $card.AccessibleName="DNS over HTTPS mode"; $card.AccessibleRole=[System.Windows.Forms.AccessibleRole]::ComboBox
+    $card.AccessibleName=T 'dnsModeLabel'; $card.AccessibleRole=[System.Windows.Forms.AccessibleRole]::ComboBox
     $m0=$script:dnsModes[$script:dnsState.Mode]
     $tmpl.Enabled=($m0 -eq "custom" -or $m0 -eq "secure")
     if($script:dnsState.Tmpl){ $tmpl.Tag=$script:dnsState.Tmpl; $tmpl.Text=$script:dnsState.Tmpl; $tmpl.ForeColor=$F.Text }
@@ -3223,7 +3590,7 @@ function Build-DnsPage {
             if(-not [string]::IsNullOrWhiteSpace($this.Tag)){
                 $chk=Test-DohTemplate $this.Tag
                 if($chk.Ok){ $this.Tag=$chk.Value; $this.Text=$chk.Value; $script:dnsState.Tmpl=$chk.Value }
-                else { Set-Status "DoH template: $($chk.Reason)" }
+                else { Set-Status (T 'status.dnsTemplate' @((Get-ArDnsReason $chk.Reason))) }
             }
             Sync-TmplHint $this
         } catch { [Console]::Error.WriteLine("SlimBrave Neo: DoH template check skipped - " + $_.Exception.Message) }
@@ -3251,7 +3618,7 @@ function Get-SearchWords([string]$text){
     # from being unrolled into strings on return.
     $out=New-Object System.Collections.Generic.HashSet[string]
     $spaced=$text -creplace '([a-z0-9])([A-Z])','$1 $2'
-    foreach($w in (("$text $spaced").ToLower() -split '[^a-z0-9]+')){
+    foreach($w in (("$text $spaced").ToLower() -split '[^\p{L}\p{N}]+')){
         if($w){ [void]$out.Add($w); [void]$out.Add((Get-SearchStem $w)) }
     }
     return ,$out
@@ -3275,7 +3642,8 @@ function Get-SearchMatches([string]$query){
     # became "i" and matched every row, and "ads" matched "read" and "shadow".
     # Same split as the haystack, so "Privacy & Security" and "De-AMP" match
     # instead of returning nothing on the punctuation.
-    $tokens=@($query.ToLower() -split '[^a-z0-9]+' | Where-Object { $_ })
+    $normalized=$query.Normalize([Text.NormalizationForm]::FormKD) -replace '[\u064B-\u065F\u0670\u0640]',''
+    $tokens=@($normalized.ToLower() -split '[^\p{L}\p{N}]+' | Where-Object { $_ })
     if(-not $tokens){ return @() }
     $hits=@()
     for($ci=0;$ci -lt $script:cats.Count;$ci++){
@@ -3284,8 +3652,8 @@ function Get-SearchMatches([string]$query){
             $name=[string]$row.name
             $desc=[string]$row.full
             $key=[string]$row.key
-            $hayWords=Get-SearchWords "$name $key $desc $($cat.name)"
-            $titleWords=Get-SearchWords "$name $key"
+            $hayWords=Get-SearchWords "$name $key $desc $($row.displayName) $($row.displayFull) $($cat.name) $(Get-ArCategory $cat.name)"
+            $titleWords=Get-SearchWords "$name $key $($row.displayName)"
             $all=$true; $score=0
             foreach($tok in $tokens){
                 $stem=Get-SearchStem $tok
@@ -3304,10 +3672,9 @@ function Get-SearchMatches([string]$query){
 
 function Show-SearchResults([string]$query){
     $hits=Get-SearchMatches $query
-    $pageTitle.Text="Search"
+    $pageTitle.Text=T 'pages.Search'
     $n=@($hits).Count
-    $word="matches"; if($n -eq 1){ $word="match" }
-    $crumb.Text="SlimBrave Neo  >  Search  -  $n $word for `"$query`""
+    $crumb.Text=Protect-Ltr (T 'search.result' @($n,$query))
     foreach($n2 in $script:navItems){ $n2.Invalidate() }
     $page.SuspendLayout()
     $page.AutoScrollPosition=New-Object System.Drawing.Point 0,0
@@ -3326,7 +3693,9 @@ function Show-SearchResults([string]$query){
     $y=S 4
     if($n -eq 0){
         $empty=New-Object System.Windows.Forms.Label
-        $empty.Text="Nothing matches `"$query`"."
+        $empty.Text=Protect-Ltr (T 'search.empty' @($query))
+        $empty.RightToLeft=[System.Windows.Forms.RightToLeft]::Yes
+        $empty.TextAlign=[System.Drawing.ContentAlignment]::MiddleRight
         $empty.Font=$script:rowFont; $empty.ForeColor=$F.TextSub
         $empty.BackColor=$F.Bg; $empty.AutoSize=$true
         $empty.Location=New-Object System.Drawing.Point (S 6),(S 12)
@@ -3366,8 +3735,9 @@ function Select-Page([int]$idx){
     $script:sel=$idx
     foreach($n in $script:navItems){$n.Invalidate()}
     $name=$script:pages[$idx]
-    $crumb.Text="SlimBrave Neo  >  $name"
-    $pageTitle.Text=$name
+    $displayName=Get-ArPage $name
+    $crumb.Text=Protect-Ltr ('SlimBrave Neo  >  '+$displayName)
+    $pageTitle.Text=$displayName
     $page.SuspendLayout()
     # Zero the scroll BEFORE clearing and refilling. Child Location is in
     # scrolled coordinates, so rows added while the previous page's offset is
@@ -3404,8 +3774,8 @@ function Select-Page([int]$idx){
             }
             $y+=S 10
         }
-        $pageTitle.Text="All Options"
-        $crumb.Text="SlimBrave Neo  >  All Options  -  $total policies in one list"
+        $pageTitle.Text=T 'allCategories'
+        $crumb.Text=Protect-Ltr ('SlimBrave Neo  >  '+(Get-ArPage 'All Options')+'  -  '+(T 'allOptionsCrumb' @($total)))
     } elseif($idx -eq ($script:pages.Count-1)){
         Build-DnsPage
     } else {
@@ -3470,10 +3840,7 @@ function Get-StateSnapshot {
 $form.Add_FormClosing({
     param($s,$e)
     if($null -eq $script:applied -or (Get-StateSnapshot) -eq $script:applied){ return }
-    $ans=[System.Windows.Forms.MessageBox]::Show(
-        "Staged changes have not been applied. Close and discard them?",
-        "SlimBrave Neo",[System.Windows.Forms.MessageBoxButtons]::YesNo,
-        [System.Windows.Forms.MessageBoxIcon]::Question)
+    $ans=Show-ArMessage (T 'dialog.closeConfirm') (T 'dialog.closeTitle') -Confirm
     if($ans -ne "Yes"){ $e.Cancel=$true }
 })
 

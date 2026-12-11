@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishTrimmed>false</PublishTrimmed>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <ApplicationIcon>assets\SlimBraveNeoArabic.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>SlimBraveNeo-Arabic</AssemblyName>
+    <RootNamespace>SlimBraveNeoArabic</RootNamespace>
+    <Version>2.4.2.0</Version>
+    <AssemblyVersion>2.4.2.0</AssemblyVersion>
+    <FileVersion>2.4.2.0</FileVersion>
+    <Company>ChaoticSi1ence</Company>
+    <Product>SlimBrave Neo Arabic</Product>
+    <Description>Arabic right-to-left interface for SlimBrave Neo</Description>
+    <Copyright>Copyright © ChaoticSi1ence and SlimBrave Neo contributors</Copyright>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\SlimBrave.ps1" LogicalName="SlimBraveNeoArabic.SlimBrave.ps1" />
+    <EmbeddedResource Include="..\Localization\ar.json" LogicalName="SlimBraveNeoArabic.ar.json" />
+  </ItemGroup>
+</Project>

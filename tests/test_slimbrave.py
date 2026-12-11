@@ -4272,9 +4272,10 @@ def test_ps1_row_control_columns_do_not_collide():
 
     assert dd_x + dd_w <= row_w, "the dropdown runs past the row"
     assert tg_x + tg_w <= row_w, "the toggle runs past the row"
-    # a chevron must clear the control to its right on its own row type
-    assert exp_choice + chevron_w <= dd_x, "the expander overlaps the dropdown"
-    assert exp_x + chevron_w <= tg_x, "the expander overlaps the toggle"
+    # The Arabic layout places the control at the left and its expander to
+    # the right, so keep the same clear gap while mirroring reading order.
+    assert dd_x + dd_w <= exp_choice, "the expander overlaps the dropdown"
+    assert tg_x + tg_w <= exp_x, "the expander overlaps the toggle"
 
 
 # ---------------------------------------------------------------------------
@@ -4703,7 +4704,7 @@ def test_ps1_import_applies_the_python_rules():
 
     handler = live[live.index('"Import" {'):]
     handler = handler[:handler.index('Set-Status "Import failed')]
-    assert "[System.IO.File]::ReadAllText($dlg.FileName)" in handler
+    assert "[System.IO.File]::ReadAllText($filePath)" in handler
     assert "Get-Content" not in handler
     guard = handler[handler.index("if(-not ($cfg -is"):handler.index('throw "no Features block"')]
     assert "$cfg.Features -is [array]" in guard
