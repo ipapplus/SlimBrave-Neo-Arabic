@@ -12,13 +12,13 @@
 
 ### البناء
 
-يحتاج .NET 8 SDK على ويندوز:
+يحتاج .NET 8 SDK وأدوات C++ من Visual Studio على ويندوز:
 
 ```powershell
 .\Build.ps1
 ```
 
-الناتج ملف واحد `publish\win-x64\SlimBraveNeo.exe` بأيقونة التطبيق، يشتغل بضغطة ويفك احتياجاته في مجلد مؤقت أول مرة. الإصدارات الجاهزة في Releases تنزل الـexe لحاله.
+الناتج ملف واحد صغير `publish\win-x64\SlimBraveNeo.exe` بأيقونة التطبيق، حجمه المتوقع بضعة ميجابايتات بدل 153 ميجا. بيئة .NET وWindows App SDK ما هي مضمنة فيه؛ المشغّل يفحصها عند أول تشغيل ويثبت الناقص رسميًا من مايكروسوفت، وبعدها يشتغل التطبيق. الإصدارات الجاهزة في Releases تنزل الـexe لحاله.
 
 ---
 
@@ -34,10 +34,10 @@ List policies SlimBrave did not write are left alone.
 
 ### Build
 
-Needs the .NET 8 SDK on Windows:
+Needs the .NET 8 SDK and Visual Studio C++ tools on Windows:
 
 ```powershell
 .\Build.ps1
 ```
 
-Output is a single `publish\win-x64\SlimBraveNeo.exe` with the app icon; it extracts its dependencies to a temp folder on first launch. Releases ship the exe alone.
+Output is one small `publish\win-x64\SlimBraveNeo.exe` with the app icon, expected to be a few megabytes instead of 153 MB. The .NET and Windows App SDK runtimes are not bundled; the launcher checks for them on first run and installs anything missing officially from Microsoft, then starts the app. Releases ship the exe alone.

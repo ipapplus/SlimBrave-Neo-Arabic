@@ -17,9 +17,19 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
+      # windows-latest ships Visual Studio with the C++ tools Build.ps1 needs
+      # to compile Launcher/launcher.cpp into the shipped exe.
       - name: Build
         shell: pwsh
         run: ./winui3/Build.ps1
+      - name: Verify launcher exe
+        shell: pwsh
+        run: |
+          $exe = "winui3/publish/win-x64/SlimBraveNeo.exe"
+          if (-not (Test-Path $exe)) { throw "Launcher exe was not built: $exe" }
+          $size = [math]::Round((Get-Item $exe).Length / 1MB, 1)
+          Write-Output "Launcher exe: $size MB"
+          if ($size -gt 50) { throw "Launcher exe is unexpectedly large: $size MB" }
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
