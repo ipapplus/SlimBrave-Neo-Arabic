@@ -148,7 +148,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR cmdLine, int) {
     std::wstring command = L"\"" + exe + L"\"";
     if (cmdLine && *cmdLine) command += L" " + std::wstring(cmdLine);
     STARTUPINFOW si{}; si.cb = sizeof(si); PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+    if (!CreateProcessW(nullptr, &command[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
         Fail(L"تعذر تشغيل التطبيق.", L"Could not start the app.");
         return 1;
     }
