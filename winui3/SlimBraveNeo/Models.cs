@@ -191,6 +191,8 @@ public sealed class CategoryGroup : INotifyPropertyChanged
 {
     public string NameAr { get; set; } = "";
     public string Name { get; set; } = "";
+    public string DescriptionAr { get; set; } = "";
+    public string Description { get; set; } = "";
     public string DisplayName => AppLanguage.T(NameAr, Name);
     public string DisplayDescription => AppLanguage.T(DescriptionAr, Description);
     public string LoadText => AppLanguage.T("تحميل الإعداد", "Load preset");
