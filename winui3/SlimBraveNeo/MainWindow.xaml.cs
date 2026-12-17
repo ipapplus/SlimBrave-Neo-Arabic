@@ -14,6 +14,7 @@ public sealed partial class MainWindow : Window
 {
     private readonly PolicyCatalog _catalog;
     private bool _loading = true;
+    private string _navTag = "all";
 
     public MainWindow()
     {
@@ -42,10 +43,11 @@ public sealed partial class MainWindow : Window
         };
         LanguageBox.SelectedIndex = AppLanguage.Setting switch { "ar" => 1, "en" => 2, _ => 0 };
         PresetBox.ItemsSource = _catalog.Presets;
+        PresetList.ItemsSource = _catalog.Presets;
         DnsBox.ItemsSource = _catalog.DnsModes;
         DnsBox.SelectedIndex = 0;
         ApplyLanguage();
-        ShowRows(_catalog.Policies);
+        UpdatePage();
         SyncFromRegistry();
         _loading = false;
         SetReadyStatus();
@@ -82,7 +84,7 @@ public sealed partial class MainWindow : Window
 
     private void SetReadyStatus() => StatusText.Text = RegistryService.IsElevated()
         ? AppLanguage.T("جاهز. اختر ثم اضغط تطبيق.", "Ready. Pick what you want, then press Apply.")
-        : AppLanguage.T("التطبيق يحتاج صلاحية مسؤول، وبيطلبها عند الضغط على تطبيق.",
+        : AppLanguage.T("يتطلب التفعيل صلاحية مسؤول، وسيطلبها التطبيق عند الضغط على تطبيق.",
             "Applying needs administrator rights; the app will ask when you press Apply.");
 
     private void ApplyLanguage()
@@ -90,13 +92,34 @@ public sealed partial class MainWindow : Window
         RootGrid.FlowDirection = AppLanguage.IsArabic
             ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         SubtitleText.Text = AppLanguage.T(
-            "تنظيف Brave وتشديد إعداداته بسياسات رسمية، بدون إضافات.",
+            "تنظيف Brave وتشديد إعداداته بسياسات رسمية، من دون إضافات.",
             "Debloat and harden Brave with official policies, no extensions.");
         LanguageBox.Header = AppLanguage.T("اللغة", "Language");
         SearchBox.PlaceholderText = AppLanguage.T("ابحث عن سياسة…", "Search policies…");
         PresetBox.PlaceholderText = AppLanguage.T("اختر إعدادًا جاهزًا", "Choose a preset");
-        DnsBox.Header = AppLanguage.T("DNS المشفر (DoH)", "Encrypted DNS (DoH)");
+        DnsBox.Header = AppLanguage.T("DNS المُشفّر (DoH)", "Encrypted DNS (DoH)");
         DnsTemplateBox.Header = AppLanguage.T("رابط قالب DoH", "DoH template URL");
+        PaneSubtitleText.Text = AppLanguage.T("مدير السياسات", "Policy manager");
+        DnsIntroText.Text = AppLanguage.T(
+            "اختر وضع DNS المشفر (DoH). يبقى الافتراضي على إعداد Brave الحالي، ويتطلب الوضع الآمن أو المخصص رابط قالب يبدأ بـ https.",
+            "Choose the encrypted DNS (DoH) mode. The default keeps Brave's current setting; secure and custom modes need a template URL starting with https.");
+        var version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+        AboutVersionText.Text = AppLanguage.T(
+            $"الإصدار {version?.Major}.{version?.Minor}.{version?.Build}",
+            $"Version {version?.Major}.{version?.Minor}.{version?.Build}");
+        AboutIntroText.Text = AppLanguage.T(
+            "تنظيف Brave وتشديد إعداداته بسياسات رسمية، من دون إضافات.",
+            "Debloat and harden Brave with official policies, no extensions.");
+        AboutArabicTitle.Text = AppLanguage.T("النسخة العربية والواجهة", "Arabic version and interface");
+        AboutArabicName.Text = AppLanguage.T(
+            "أحمد الغربي القحطاني (Ahmed Al-Gharbi Al-Qahtani)",
+            "Ahmed Al-Gharbi Al-Qahtani (أحمد الغربي القحطاني)");
+        AboutUpstreamTitle.Text = AppLanguage.T("المشروع الأصلي", "Original project");
+        AboutLicenseTitle.Text = AppLanguage.T("الترخيص", "License");
+        AboutLicenseText.Text = AppLanguage.T(
+            "GNU General Public License v3.0 (GPL-3.0)، كما في ملف LICENSE في المستودع.",
+            "GNU General Public License v3.0 (GPL-3.0), as in the LICENSE file in the repository.");
+        BuildNavItems();
         RefreshButton.Content = AppLanguage.T("تحديث الحالة", "Refresh");
         ResetButton.Content = AppLanguage.T("إزالة الكل", "Remove all");
         ApplyButton.Content = AppLanguage.T("تطبيق", "Apply");
@@ -127,14 +150,101 @@ public sealed partial class MainWindow : Window
         }
         finally { _loading = false; }
         ApplyLanguage();
-        ShowRows(CurrentRows());
+        UpdatePage();
         SetReadyStatus();
     }
 
     private IEnumerable<PolicyRow> CurrentRows()
     {
         var query = SearchBox.Text.Trim();
-        return query.Length == 0 ? _catalog.Policies : FilterRows(query);
+        if (query.Length > 0) return FilterRows(query);
+        if (_navTag.StartsWith("category:"))
+        {
+            var category = _navTag["category:".Length..];
+            return _catalog.Policies.Where(r => r.Category == category);
+        }
+        return _catalog.Policies;
+    }
+
+    private void BuildNavItems()
+    {
+        NavView.MenuItems.Clear();
+        void Add(string tag, string arabic, string english, Symbol icon) =>
+            NavView.MenuItems.Add(new NavigationViewItem
+            {
+                Tag = tag,
+                Content = AppLanguage.T(arabic, english),
+                Icon = new SymbolIcon(icon)
+            });
+        Add("presets", "إعدادات جاهزة", "Quick Presets", Symbol.Favorite);
+        Add("all", "كل الخيارات", "All Options", Symbol.List);
+        foreach (var category in _catalog.Policies
+                     .Select(r => (r.Category, r.CategoryAr)).Distinct())
+            Add("category:" + category.Category, category.CategoryAr, category.Category,
+                category.Category switch
+                {
+                    "Telemetry & Reporting" => Symbol.Memo,
+                    "Privacy & Security" => Symbol.Admin,
+                    "Site Permissions" => Symbol.Globe,
+                    "Access Controls" => Symbol.Permissions,
+                    "Shields & Content Protection" => Symbol.ProtectedDocument,
+                    "Brave Features" => Symbol.AllApps,
+                    "Performance & Bloat" => Symbol.FourBars,
+                    _ => Symbol.List
+                });
+        Add("dns", "DNS المشفر", "DNS Over HTTPS", Symbol.World);
+        Add("about", "حول", "About", Symbol.Help);
+        NavView.SelectedItem = NavView.MenuItems
+            .OfType<NavigationViewItem>()
+            .FirstOrDefault(i => (string)i.Tag == _navTag);
+    }
+
+    private void SelectNav(string tag)
+    {
+        _navTag = tag;
+        NavView.SelectedItem = NavView.MenuItems
+            .OfType<NavigationViewItem>()
+            .FirstOrDefault(i => (string)i.Tag == tag);
+        UpdatePage();
+    }
+
+    private void NavView_SelectionChanged(NavigationView sender,
+        NavigationViewSelectionChangedEventArgs args)
+    {
+        if (args.SelectedItem is NavigationViewItem { Tag: string tag })
+        {
+            _navTag = tag;
+            UpdatePage();
+        }
+    }
+
+    private void UpdatePage()
+    {
+        bool searching = SearchBox.Text.Trim().Length > 0;
+        PolicyList.Visibility = searching || _navTag is "all" ||
+            _navTag.StartsWith("category:") ? Visibility.Visible : Visibility.Collapsed;
+        PresetList.Visibility = !searching && _navTag == "presets"
+            ? Visibility.Visible : Visibility.Collapsed;
+        DnsPanel.Visibility = !searching && _navTag == "dns"
+            ? Visibility.Visible : Visibility.Collapsed;
+        AboutPanel.Visibility = !searching && _navTag == "about"
+            ? Visibility.Visible : Visibility.Collapsed;
+        PageTitleText.Text = searching
+            ? AppLanguage.T("نتائج البحث", "Search results")
+            : _navTag switch
+            {
+                "presets" => AppLanguage.T("إعدادات جاهزة", "Quick Presets"),
+                "dns" => AppLanguage.T("DNS المشفر", "DNS Over HTTPS"),
+                "about" => AppLanguage.T("حول", "About"),
+                _ when _navTag.StartsWith("category:") =>
+                    _catalog.Policies.FirstOrDefault(
+                        r => r.Category == _navTag["category:".Length..]) is { } row
+                        ? AppLanguage.T(row.CategoryAr, row.Category)
+                        : AppLanguage.T("كل الخيارات", "All Options"),
+                _ => AppLanguage.T("كل الخيارات", "All Options")
+            };
+        if (PolicyList.Visibility == Visibility.Visible)
+            ShowRows(CurrentRows());
     }
 
     private IEnumerable<PolicyRow> FilterRows(string query) => _catalog.Policies.Where(r =>
@@ -231,20 +341,29 @@ public sealed partial class MainWindow : Window
         DnsTemplateBox.IsEnabled = mode is "custom" or "secure";
     }
 
-    private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
-    {
-        var query = sender.Text.Trim();
-        if (query.Length == 0)
-        {
-            ShowRows(_catalog.Policies);
-            return;
-        }
-        ShowRows(FilterRows(query));
-    }
+    private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) =>
+        // Search spans every category, whatever page is selected;
+        // clearing it returns to the selected page.
+        UpdatePage();
 
     private void PresetBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || PresetBox.SelectedItem is not Preset preset) return;
+        LoadPreset(preset);
+    }
+
+    private void PresetCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: Preset preset }) return;
+        _loading = true;
+        try { PresetBox.SelectedItem = preset; }
+        finally { _loading = false; }
+        LoadPreset(preset);
+        SelectNav("all");
+    }
+
+    private void LoadPreset(Preset preset)
+    {
         // Guard while rows change so ToggleSwitch.Toggled side-effects
         // (mutual-exclusion groups) cannot undo preset values mid-load.
         _loading = true;
@@ -271,10 +390,10 @@ public sealed partial class MainWindow : Window
         finally { _loading = false; }
         // Rebuild the grouped list so every toggle/choice shows its new
         // state immediately, even for rows currently scrolled off-screen.
-        ShowRows(CurrentRows());
+        UpdatePage();
         int enabled = _catalog.Policies.Count(r => r.DesiredValue() is not null);
         StatusText.Text = AppLanguage.T(
-            $"انحمل إعداد «{preset.NameAr}»: {enabled} سياسة مفعّلة. اضغط تطبيق عشان يتنفذ.",
+            $"تم تحميل إعداد «{preset.NameAr}»: {enabled} سياسة مفعّلة. اضغط تطبيق لتفعيلها.",
             $"Loaded preset \"{preset.Name}\": {enabled} policies on. Press Apply to use it.");
     }
 
@@ -300,7 +419,7 @@ public sealed partial class MainWindow : Window
     private void Refresh_Click(object sender, RoutedEventArgs e)
     {
         SyncFromRegistry();
-        StatusText.Text = AppLanguage.T("تحدثت الحالة من الريجستري.", "State refreshed from the registry.");
+        StatusText.Text = AppLanguage.T("تم تحديث الحالة من سجل النظام.", "State refreshed from the registry.");
     }
 
     private async void Apply_Click(object sender, RoutedEventArgs e)
@@ -311,7 +430,7 @@ public sealed partial class MainWindow : Window
             (!Uri.TryCreate(DnsTemplateBox.Text.Trim(), UriKind.Absolute, out var uri) ||
              uri.Scheme != "https"))
         {
-            await ShowMessage(AppLanguage.T("رابط قالب DoH لازم يبدأ بـ https.", "The DoH template URL must start with https."));
+            await ShowMessage(AppLanguage.T("يجب أن يبدأ رابط قالب DoH بـ https.", "The DoH template URL must start with https."));
             return;
         }
         if (!RegistryService.IsElevated())
@@ -324,18 +443,18 @@ public sealed partial class MainWindow : Window
             var result = RegistryService.Apply(_catalog, mode, DnsTemplateBox.Text);
             SyncFromRegistry();
             StatusText.Text = result.Failed.Count == 0
-                ? AppLanguage.T($"انطبقت {result.Written} سياسة. أعد تشغيل Brave وشيك brave://policy.",
+                ? AppLanguage.T($"تم تفعيل {result.Written} سياسة. أعد تشغيل Brave وتحقق منها في brave://policy.",
                     $"Applied {result.Written} policies. Restart Brave and check brave://policy.")
-                : AppLanguage.T($"انطبقت {result.Written}، وفشل: {string.Join("، ", result.Failed)}.",
+                : AppLanguage.T($"تم تفعيل {result.Written} سياسة، وتعذّر تفعيل: {string.Join("، ", result.Failed)}.",
                     $"Applied {result.Written}; failed: {string.Join(", ", result.Failed)}.");
             if (result.SkippedLists.Count > 0)
                 StatusText.Text += AppLanguage.T(
-                    $" وانتركت قوائم مو من عندنا: {string.Join("، ", result.SkippedLists)}.",
+                    $" ولم تُعدَّل قوائم لم يكتبها SlimBrave Neo: {string.Join("، ", result.SkippedLists)}.",
                     $" Lists not written by SlimBrave were left alone: {string.Join(", ", result.SkippedLists)}.");
         }
         catch (Exception ex)
         {
-            await ShowMessage(AppLanguage.T($"ما انطبق شي: {ex.Message}", $"Nothing was applied: {ex.Message}"));
+            await ShowMessage(AppLanguage.T($"لم يتم تفعيل أي سياسة: {ex.Message}", $"Nothing was applied: {ex.Message}"));
         }
     }
 
@@ -349,7 +468,7 @@ public sealed partial class MainWindow : Window
         var dialog = new ContentDialog
         {
             Title = AppLanguage.T("إزالة الكل؟", "Remove all?"),
-            Content = AppLanguage.T("بينشال كل اللي يديره SlimBrave Neo بس، وسياسات غيره تبقى.",
+            Content = AppLanguage.T("ستُزال السياسات التي فعّلها SlimBrave Neo فقط، وتبقى السياسات الأخرى كما هي.",
                 "Only what SlimBrave Neo manages will be removed; other policies stay."),
             PrimaryButtonText = AppLanguage.T("إزالة", "Remove"),
             CloseButtonText = AppLanguage.T("إلغاء", "Cancel"),
@@ -363,13 +482,13 @@ public sealed partial class MainWindow : Window
             var skipped = RegistryService.Reset(_catalog);
             SyncFromRegistry();
             StatusText.Text = skipped.Count == 0
-                ? AppLanguage.T("انشال كل شي. أعد تشغيل Brave.", "Everything removed. Restart Brave.")
-                : AppLanguage.T($"انشال، وانتركت {skipped.Count} قوائم مو من عندنا.",
+                ? AppLanguage.T("تمت إزالة جميع السياسات. أعد تشغيل Brave.", "Everything removed. Restart Brave.")
+                : AppLanguage.T($"تمت الإزالة، ولم تُعدَّل {skipped.Count} قوائم لم يكتبها SlimBrave Neo.",
                     $"Removed; {skipped.Count} lists not written by SlimBrave were left alone.");
         }
         catch (Exception ex)
         {
-            await ShowMessage(AppLanguage.T($"ما انشال شي: {ex.Message}", $"Nothing was removed: {ex.Message}"));
+            await ShowMessage(AppLanguage.T($"لم تتم إزالة أي سياسة: {ex.Message}", $"Nothing was removed: {ex.Message}"));
         }
     }
 
@@ -411,7 +530,7 @@ public sealed partial class MainWindow : Window
                 System.IO.Path.GetDirectoryName(PendingStatePath)!);
             System.IO.File.WriteAllText(PendingStatePath, JsonSerializer.Serialize(state));
             StatusText.Text = AppLanguage.T(
-                "بيطلب صلاحية مسؤول مرة وحدة، ويرجع بنفس اختياراتك ويكمل.",
+                "سيطلب التطبيق صلاحية مسؤول مرة واحدة، وستبقى اختياراتك محفوظة ويستمر التنفيذ.",
                 "Administrator rights will be asked once; your selections are kept and the action continues.");
             Process.Start(new ProcessStartInfo(exe)
             {
@@ -424,7 +543,7 @@ public sealed partial class MainWindow : Window
         catch
         {
             try { System.IO.File.Delete(PendingStatePath); } catch { }
-            StatusText.Text = AppLanguage.T("ما انعطت الصلاحية، فما تغير شي.", "Administrator rights were not granted, so nothing changed.");
+            StatusText.Text = AppLanguage.T("لم تُمنح صلاحية المسؤول، فلم يتغير أي شيء.", "Administrator rights were not granted, so nothing changed.");
         }
     }
 
@@ -459,7 +578,7 @@ public sealed partial class MainWindow : Window
             UpdateDnsTemplateEnabled();
         }
         finally { _loading = false; }
-        ShowRows(CurrentRows());
+        UpdatePage();
 
         // Run the action the user already asked for, in this window.
         DispatcherQueue.TryEnqueue(async () =>
@@ -475,7 +594,7 @@ public sealed partial class MainWindow : Window
         {
             Title = "SlimBrave Neo",
             Content = text,
-            CloseButtonText = AppLanguage.T("تمام", "OK"),
+            CloseButtonText = AppLanguage.T("حسنًا", "OK"),
             XamlRoot = Content.XamlRoot,
             FlowDirection = AppLanguage.IsArabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight
         };

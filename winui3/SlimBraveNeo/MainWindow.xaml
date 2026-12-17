@@ -8,11 +8,7 @@
     <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <Grid x:Name="TitleBarGrid" Grid.Row="0" Height="48" Padding="16,0,16,0"
@@ -24,128 +20,210 @@
             </StackPanel>
         </Grid>
 
-        <Grid Grid.Row="1" Padding="24,8,24,8" ColumnSpacing="12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0" Spacing="4">
-                <TextBlock Text="SlimBrave Neo" FontSize="28" FontWeight="SemiBold" />
-                <TextBlock x:Name="SubtitleText"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-            <ComboBox x:Name="LanguageBox" Grid.Column="1" MinWidth="150"
-                      VerticalAlignment="Center"
-                      SelectionChanged="LanguageBox_SelectionChanged" />
-        </Grid>
+        <NavigationView x:Name="NavView" Grid.Row="1"
+                        PaneDisplayMode="Left" IsSettingsVisible="False"
+                        IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="True"
+                        OpenPaneLength="280"
+                        SelectionChanged="NavView_SelectionChanged">
+            <NavigationView.PaneHeader>
+                <StackPanel Padding="16,8,16,16" Spacing="2">
+                    <TextBlock Text="SlimBrave Neo" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock x:Name="PaneSubtitleText" FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </NavigationView.PaneHeader>
 
-        <Grid Grid.Row="2" Padding="24,8,24,12" ColumnSpacing="12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="280" />
-            </Grid.ColumnDefinitions>
-            <AutoSuggestBox x:Name="SearchBox" Grid.Column="0"
-                            QueryIcon="Find"
-                            TextChanged="SearchBox_TextChanged" />
-            <ComboBox x:Name="PresetBox" Grid.Column="1"
-                      HorizontalAlignment="Stretch"
-                      SelectionChanged="PresetBox_SelectionChanged">
-                <ComboBox.ItemTemplate>
-                    <DataTemplate x:DataType="local:Preset">
-                        <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" />
-                    </DataTemplate>
-                </ComboBox.ItemTemplate>
-            </ComboBox>
-        </Grid>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-        <ListView x:Name="PolicyList" Grid.Row="3" Padding="16,0,16,8"
-                  SelectionMode="None" IsItemClickEnabled="False">
-            <ListView.GroupStyle>
-                <GroupStyle>
-                    <GroupStyle.HeaderTemplate>
-                        <DataTemplate x:DataType="local:CategoryGroup">
-                            <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" FontSize="16" FontWeight="SemiBold"
-                                       Margin="8,16,8,4" />
-                        </DataTemplate>
-                    </GroupStyle.HeaderTemplate>
-                </GroupStyle>
-            </ListView.GroupStyle>
-            <ListView.ItemTemplate>
-                <DataTemplate x:DataType="local:PolicyRow">
-                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                            BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,4">
-                        <Grid ColumnSpacing="16">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" Spacing="2">
-                                <TextBlock Text="{x:Bind DisplayLabel, Mode=OneWay}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <TextBlock Text="{x:Bind DisplayDescription, Mode=OneWay}" TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" />
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock Text="{x:Bind KeyDisplay}" FontSize="11"
-                                               FlowDirection="LeftToRight"
-                                               Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                                    <TextBlock Text="{x:Bind LiveText, Mode=OneWay}" FontSize="11"
-                                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                </StackPanel>
-                            </StackPanel>
-                            <ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                          IsOn="{x:Bind IsOn, Mode=TwoWay}"
-                                          Visibility="{x:Bind local:InverseBoolToVisibilityConverter.ToVisibility(IsChoice)}" OnContent="{x:Bind OnText, Mode=OneWay}" OffContent="{x:Bind OffText, Mode=OneWay}"
-                                          Toggled="Row_Toggled" />
-                            <ComboBox Grid.Column="1" VerticalAlignment="Center" MinWidth="150"
-                                      ItemsSource="{x:Bind Choices}"
-                                      SelectedIndex="{x:Bind SelectedChoice, Mode=TwoWay}"
-                                      Visibility="{x:Bind local:BoolToVisibilityConverter.ToVisibility(IsChoice)}"
-                                      SelectionChanged="Row_ChoiceChanged">
+                <Grid Grid.Row="0" Padding="24,8,24,8" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="4">
+                        <TextBlock x:Name="PageTitleText" FontSize="28" FontWeight="SemiBold" />
+                        <TextBlock x:Name="SubtitleText"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                    <ComboBox x:Name="LanguageBox" Grid.Column="1" MinWidth="150"
+                              VerticalAlignment="Center"
+                              SelectionChanged="LanguageBox_SelectionChanged" />
+                </Grid>
+
+                <Grid Grid.Row="1" Padding="24,8,24,12" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="280" />
+                    </Grid.ColumnDefinitions>
+                    <AutoSuggestBox x:Name="SearchBox" Grid.Column="0"
+                                    QueryIcon="Find"
+                                    TextChanged="SearchBox_TextChanged" />
+                    <ComboBox x:Name="PresetBox" Grid.Column="1"
+                              HorizontalAlignment="Stretch"
+                              SelectionChanged="PresetBox_SelectionChanged">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="local:Preset">
+                                <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </Grid>
+
+                <Grid Grid.Row="2">
+                    <ListView x:Name="PolicyList" Padding="16,0,16,8"
+                              SelectionMode="None" IsItemClickEnabled="False">
+                        <ListView.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.HeaderTemplate>
+                                    <DataTemplate x:DataType="local:CategoryGroup">
+                                        <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" FontSize="16" FontWeight="SemiBold"
+                                                   Margin="8,16,8,4" />
+                                    </DataTemplate>
+                                </GroupStyle.HeaderTemplate>
+                            </GroupStyle>
+                        </ListView.GroupStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="local:PolicyRow">
+                                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,4">
+                                    <Grid ColumnSpacing="16">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Spacing="2">
+                                            <TextBlock Text="{x:Bind DisplayLabel, Mode=OneWay}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="{x:Bind DisplayDescription, Mode=OneWay}" TextWrapping="Wrap"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" />
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{x:Bind KeyDisplay}" FontSize="11"
+                                                           FlowDirection="LeftToRight"
+                                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                                <TextBlock Text="{x:Bind LiveText, Mode=OneWay}" FontSize="11"
+                                                           Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                      IsOn="{x:Bind IsOn, Mode=TwoWay}"
+                                                      Visibility="{x:Bind local:InverseBoolToVisibilityConverter.ToVisibility(IsChoice)}" OnContent="{x:Bind OnText, Mode=OneWay}" OffContent="{x:Bind OffText, Mode=OneWay}"
+                                                      Toggled="Row_Toggled" />
+                                        <ComboBox Grid.Column="1" VerticalAlignment="Center" MinWidth="150"
+                                                  ItemsSource="{x:Bind Choices}"
+                                                  SelectedIndex="{x:Bind SelectedChoice, Mode=TwoWay}"
+                                                  Visibility="{x:Bind local:BoolToVisibilityConverter.ToVisibility(IsChoice)}"
+                                                  SelectionChanged="Row_ChoiceChanged">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate x:DataType="local:PolicyChoice">
+                                                    <TextBlock Text="{x:Bind DisplayLabel, Mode=OneWay}" />
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <ListView x:Name="PresetList" Padding="16,0,16,8" Visibility="Collapsed"
+                              SelectionMode="None" IsItemClickEnabled="False">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="local:Preset">
+                                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="8" Padding="16,12" Margin="0,4">
+                                    <Grid ColumnSpacing="16">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Spacing="2">
+                                            <TextBlock Text="{x:Bind DisplayName, Mode=OneWay}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="{x:Bind DisplayDescription, Mode=OneWay}" TextWrapping="Wrap"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" VerticalAlignment="Center"
+                                                Tag="{x:Bind}" Click="PresetCard_Click"
+                                                Content="{x:Bind LoadText, Mode=OneWay}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <ScrollViewer x:Name="DnsPanel" Padding="24,8,24,16" Visibility="Collapsed">
+                        <StackPanel Spacing="12" MaxWidth="760" HorizontalAlignment="Left">
+                            <TextBlock x:Name="DnsIntroText" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <ComboBox x:Name="DnsBox" MinWidth="260"
+                                      HorizontalAlignment="Stretch"
+                                      SelectionChanged="DnsBox_SelectionChanged">
                                 <ComboBox.ItemTemplate>
-                                    <DataTemplate x:DataType="local:PolicyChoice">
+                                    <DataTemplate x:DataType="local:DnsModeOption">
                                         <TextBlock Text="{x:Bind DisplayLabel, Mode=OneWay}" />
                                     </DataTemplate>
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
-                        </Grid>
-                    </Border>
-                </DataTemplate>
-            </ListView.ItemTemplate>
-        </ListView>
+                            <TextBox x:Name="DnsTemplateBox"
+                                     PlaceholderText="https://…/dns-query"
+                                     FlowDirection="LeftToRight" IsEnabled="False" />
+                        </StackPanel>
+                    </ScrollViewer>
 
-        <Grid Grid.Row="4" Padding="24,8,24,8" ColumnSpacing="12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="220" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <ComboBox x:Name="DnsBox" Grid.Column="0"
-                      HorizontalAlignment="Stretch"
-                      SelectionChanged="DnsBox_SelectionChanged">
-                <ComboBox.ItemTemplate>
-                    <DataTemplate x:DataType="local:DnsModeOption">
-                        <TextBlock Text="{x:Bind DisplayLabel, Mode=OneWay}" />
-                    </DataTemplate>
-                </ComboBox.ItemTemplate>
-            </ComboBox>
-            <TextBox x:Name="DnsTemplateBox" Grid.Column="1"
-                     PlaceholderText="https://…/dns-query"
-                     FlowDirection="LeftToRight" IsEnabled="False" />
-        </Grid>
+                    <ScrollViewer x:Name="AboutPanel" Padding="24,8,24,16" Visibility="Collapsed">
+                        <StackPanel Spacing="16" MaxWidth="760" HorizontalAlignment="Left">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="SlimBrave Neo" FontSize="22" FontWeight="SemiBold" />
+                                <TextBlock x:Name="AboutVersionText"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock x:Name="AboutIntroText" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AboutArabicTitle" FontWeight="SemiBold" />
+                                <TextBlock x:Name="AboutArabicName" TextWrapping="Wrap" />
+                                <HyperlinkButton Content="github.com/ipapplus/SlimBrave-Neo-Arabic"
+                                                 NavigateUri="https://github.com/ipapplus/SlimBrave-Neo-Arabic"
+                                                 FlowDirection="LeftToRight" Padding="0" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AboutUpstreamTitle" FontWeight="SemiBold" />
+                                <TextBlock Text="ChaoticSi1ence" TextWrapping="Wrap" />
+                                <HyperlinkButton Content="github.com/ChaoticSi1ence/SlimBrave-Neo"
+                                                 NavigateUri="https://github.com/ChaoticSi1ence/SlimBrave-Neo"
+                                                 FlowDirection="LeftToRight" Padding="0" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <TextBlock x:Name="AboutLicenseTitle" FontWeight="SemiBold" />
+                                <TextBlock x:Name="AboutLicenseText" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
 
-        <Grid Grid.Row="5" Padding="24,8,24,20" ColumnSpacing="12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock x:Name="StatusText" Grid.Column="0" VerticalAlignment="Center"
-                       TextWrapping="Wrap"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <Button x:Name="RefreshButton" Grid.Column="1" Click="Refresh_Click" />
-            <Button x:Name="ResetButton" Grid.Column="2" Click="Reset_Click" />
-            <Button x:Name="ApplyButton" Grid.Column="3" Click="Apply_Click"
-                    Style="{StaticResource AccentButtonStyle}" />
-        </Grid>
+                <Grid Grid.Row="3" Padding="24,8,24,20" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="StatusText" Grid.Column="0" VerticalAlignment="Center"
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Button x:Name="RefreshButton" Grid.Column="1" Click="Refresh_Click" />
+                    <Button x:Name="ResetButton" Grid.Column="2" Click="Reset_Click" />
+                    <Button x:Name="ApplyButton" Grid.Column="3" Click="Apply_Click"
+                            Style="{StaticResource AccentButtonStyle}" />
+                </Grid>
+            </Grid>
+        </NavigationView>
     </Grid>
 </Window>

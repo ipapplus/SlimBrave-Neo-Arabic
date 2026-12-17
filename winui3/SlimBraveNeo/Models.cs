@@ -70,13 +70,13 @@ public sealed class PolicyRow : INotifyPropertyChanged
         set { if (_liveApplied != value) { _liveApplied = value; OnPropertyChanged(nameof(LiveText)); } }
     }
     public string LiveText => _liveApplied
-        ? AppLanguage.T("مطبقة الآن", "Applied now")
-        : AppLanguage.T("غير مطبقة", "Not applied");
+        ? AppLanguage.T("مفعّلة الآن", "Applied now")
+        : AppLanguage.T("غير مفعّلة", "Not applied");
     public string StateText => IsChoice
         ? (SelectedChoice <= 0
-            ? AppLanguage.T("غير مُدار", "Not managed")
+            ? AppLanguage.T("الافتراضي", "Not managed")
             : Choices![SelectedChoice].DisplayLabel)
-        : (IsOn ? AppLanguage.T("مفعّلة", "On") : AppLanguage.T("مطفية", "Off"));
+        : (IsOn ? AppLanguage.T("مفعّلة", "On") : AppLanguage.T("غير مفعّلة", "Off"));
 
     // The registry value this row wants written, or null for "not managed".
     public object? DesiredValue()
@@ -146,8 +146,13 @@ public sealed class Preset : INotifyPropertyChanged
     public string DescriptionAr { get; set; } = "";
     public string Description { get; set; } = "";
     public string DisplayName => AppLanguage.T(NameAr, Name);
-    public void NotifyLanguageChanged() =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayName)));
+    public string DisplayDescription => AppLanguage.T(DescriptionAr, Description);
+    public string LoadText => AppLanguage.T("تحميل الإعداد", "Load preset");
+    public void NotifyLanguageChanged()
+    {
+        foreach (var name in new[] { nameof(DisplayName), nameof(DisplayDescription), nameof(LoadText) })
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
     public event PropertyChangedEventHandler? PropertyChanged;
     public Dictionary<string, JsonElement> Features { get; set; } = new();
     public string? DnsMode { get; set; }
@@ -187,8 +192,13 @@ public sealed class CategoryGroup : INotifyPropertyChanged
     public string NameAr { get; set; } = "";
     public string Name { get; set; } = "";
     public string DisplayName => AppLanguage.T(NameAr, Name);
-    public void NotifyLanguageChanged() =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayName)));
+    public string DisplayDescription => AppLanguage.T(DescriptionAr, Description);
+    public string LoadText => AppLanguage.T("تحميل الإعداد", "Load preset");
+    public void NotifyLanguageChanged()
+    {
+        foreach (var name in new[] { nameof(DisplayName), nameof(DisplayDescription), nameof(LoadText) })
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
     public event PropertyChangedEventHandler? PropertyChanged;
     public ObservableCollection<PolicyRow> Rows { get; } = new();
 }
