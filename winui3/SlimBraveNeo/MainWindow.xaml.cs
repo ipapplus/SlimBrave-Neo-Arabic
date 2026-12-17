@@ -49,6 +49,7 @@ public sealed partial class MainWindow : Window
         SyncFromRegistry();
         _loading = false;
         SetReadyStatus();
+        RestorePendingState();
     }
 
     private void UpdateTitleBarInsets()
@@ -110,15 +111,21 @@ public sealed partial class MainWindow : Window
         var setting = LanguageBox.SelectedIndex switch { 1 => "ar", 2 => "en", _ => "system" };
         if (setting == AppLanguage.Setting) return;
         AppLanguage.Save(setting);
-        LanguageBox.ItemsSource = new[]
-        {
-            AppLanguage.T("حسب لغة الجهاز", "System default"),
-            "العربية",
-            "English"
-        };
+        // Reassigning ItemsSource resets SelectedIndex to -1 and raises
+        // SelectionChanged again; without the guard that re-entrant call
+        // reads -1 as "system" and overwrites the user's pick.
         _loading = true;
-        LanguageBox.SelectedIndex = AppLanguage.Setting switch { "ar" => 1, "en" => 2, _ => 0 };
-        _loading = false;
+        try
+        {
+            LanguageBox.ItemsSource = new[]
+            {
+                AppLanguage.T("حسب لغة الجهاز", "System default"),
+                "العربية",
+                "English"
+            };
+            LanguageBox.SelectedIndex = AppLanguage.Setting switch { "ar" => 1, "en" => 2, _ => 0 };
+        }
+        finally { _loading = false; }
         ApplyLanguage();
         ShowRows(CurrentRows());
         SetReadyStatus();
@@ -238,24 +245,37 @@ public sealed partial class MainWindow : Window
     private void PresetBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || PresetBox.SelectedItem is not Preset preset) return;
-        foreach (var row in _catalog.Policies)
+        // Guard while rows change so ToggleSwitch.Toggled side-effects
+        // (mutual-exclusion groups) cannot undo preset values mid-load.
+        _loading = true;
+        try
         {
-            if (preset.Features.TryGetValue(row.Key, out var value))
-                row.SetFromPresetValue(value);
-            else
+            foreach (var row in _catalog.Policies)
             {
-                row.IsOn = false;
-                if (row.IsChoice) row.SelectedChoice = 0;
+                if (preset.Features.TryGetValue(row.Key, out var value))
+                    row.SetFromPresetValue(value);
+                else
+                {
+                    row.IsOn = false;
+                    if (row.IsChoice) row.SelectedChoice = 0;
+                }
+            }
+            if (preset.DnsMode is not null)
+            {
+                DnsBox.SelectedIndex = Math.Max(0,
+                    _catalog.DnsModes.FindIndex(d => d.Id == preset.DnsMode));
+                DnsTemplateBox.Text = preset.DnsTemplates ?? "";
+                UpdateDnsTemplateEnabled();
             }
         }
-        if (preset.DnsMode is not null)
-        {
-            DnsBox.SelectedIndex = Math.Max(0,
-                _catalog.DnsModes.FindIndex(d => d.Id == preset.DnsMode));
-            DnsTemplateBox.Text = preset.DnsTemplates ?? "";
-            UpdateDnsTemplateEnabled();
-        }
-        StatusText.Text = AppLanguage.T($"انحمل إعداد «{preset.NameAr}». اضغط تطبيق عشان يتنفذ.", $"Loaded preset \"{preset.Name}\". Press Apply to use it.");
+        finally { _loading = false; }
+        // Rebuild the grouped list so every toggle/choice shows its new
+        // state immediately, even for rows currently scrolled off-screen.
+        ShowRows(CurrentRows());
+        int enabled = _catalog.Policies.Count(r => r.DesiredValue() is not null);
+        StatusText.Text = AppLanguage.T(
+            $"انحمل إعداد «{preset.NameAr}»: {enabled} سياسة مفعّلة. اضغط تطبيق عشان يتنفذ.",
+            $"Loaded preset \"{preset.Name}\": {enabled} policies on. Press Apply to use it.");
     }
 
     private void Row_Toggled(object sender, RoutedEventArgs e)
@@ -296,7 +316,7 @@ public sealed partial class MainWindow : Window
         }
         if (!RegistryService.IsElevated())
         {
-            RelaunchElevated();
+            RelaunchElevated("apply");
             return;
         }
         try
@@ -323,7 +343,7 @@ public sealed partial class MainWindow : Window
     {
         if (!RegistryService.IsElevated())
         {
-            RelaunchElevated();
+            RelaunchElevated("reset");
             return;
         }
         var dialog = new ContentDialog
@@ -353,19 +373,100 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void RelaunchElevated()
+    // Elevation relaunches the process, so the full selection (preset,
+    // every row, DNS) is saved first and restored by the elevated copy,
+    // which then runs the pending action and shows the result in-window.
+    private sealed class PendingState
+    {
+        public string Action { get; set; } = "";
+        public int PresetIndex { get; set; } = -1;
+        public string DnsMode { get; set; } = "unmanaged";
+        public string DnsTemplate { get; set; } = "";
+        public Dictionary<string, int> Rows { get; set; } = new();
+    }
+
+    private static string PendingStatePath => System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "SlimBraveNeo", "pending-state.json");
+
+    private void RelaunchElevated(string action)
     {
         try
         {
             var exe = Environment.ProcessPath;
             if (exe is null) return;
-            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Verb = "runas" });
+            var state = new PendingState
+            {
+                Action = action,
+                PresetIndex = PresetBox.SelectedIndex,
+                DnsMode = CurrentDnsMode(),
+                DnsTemplate = DnsTemplateBox.Text,
+                // A few keys have two mutually exclusive rows with
+                // different values, so state is keyed per row, not per key.
+                Rows = _catalog.Policies.ToDictionary(
+                    r => r.Key + "|" + r.Name,
+                    r => r.IsChoice ? r.SelectedChoice : (r.IsOn ? 1 : 0))
+            };
+            System.IO.Directory.CreateDirectory(
+                System.IO.Path.GetDirectoryName(PendingStatePath)!);
+            System.IO.File.WriteAllText(PendingStatePath, JsonSerializer.Serialize(state));
+            StatusText.Text = AppLanguage.T(
+                "بيطلب صلاحية مسؤول مرة وحدة، ويرجع بنفس اختياراتك ويكمل.",
+                "Administrator rights will be asked once; your selections are kept and the action continues.");
+            Process.Start(new ProcessStartInfo(exe)
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+                Arguments = "--restore-pending"
+            });
             Close();
         }
         catch
         {
+            try { System.IO.File.Delete(PendingStatePath); } catch { }
             StatusText.Text = AppLanguage.T("ما انعطت الصلاحية، فما تغير شي.", "Administrator rights were not granted, so nothing changed.");
         }
+    }
+
+    private void RestorePendingState()
+    {
+        if (!Environment.GetCommandLineArgs().Contains("--restore-pending")) return;
+        PendingState? state = null;
+        try
+        {
+            if (System.IO.File.Exists(PendingStatePath))
+                state = JsonSerializer.Deserialize<PendingState>(
+                    System.IO.File.ReadAllText(PendingStatePath));
+        }
+        catch { }
+        try { System.IO.File.Delete(PendingStatePath); } catch { }
+        if (state is null) return;
+
+        _loading = true;
+        try
+        {
+            foreach (var row in _catalog.Policies)
+            {
+                if (!state.Rows.TryGetValue(row.Key + "|" + row.Name, out var value)) continue;
+                if (row.IsChoice) row.SelectedChoice = value;
+                else row.IsOn = value != 0;
+            }
+            if (state.PresetIndex >= 0 && state.PresetIndex < _catalog.Presets.Count)
+                PresetBox.SelectedIndex = state.PresetIndex;
+            DnsBox.SelectedIndex = Math.Max(0,
+                _catalog.DnsModes.FindIndex(d => d.Id == state.DnsMode));
+            DnsTemplateBox.Text = state.DnsTemplate;
+            UpdateDnsTemplateEnabled();
+        }
+        finally { _loading = false; }
+        ShowRows(CurrentRows());
+
+        // Run the action the user already asked for, in this window.
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (state.Action == "apply") Apply_Click(this, new RoutedEventArgs());
+            else if (state.Action == "reset") Reset_Click(this, new RoutedEventArgs());
+        });
     }
 
     private async Task ShowMessage(string text)
