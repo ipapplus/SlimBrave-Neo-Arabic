@@ -20,6 +20,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         _catalog = PolicyCatalog.Load();
         Title = "SlimBrave Neo";
+        AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "SlimBraveNeo.ico"));
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBarGrid);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1100, 820));

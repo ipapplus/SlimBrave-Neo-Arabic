@@ -18,7 +18,7 @@
 .\Build.ps1
 ```
 
-الناتج في `publish\win-x64`، تطبيق غير معبأ يشتغل بضغطة.
+الناتج ملف واحد `publish\win-x64\SlimBraveNeo.exe` بأيقونة التطبيق، يشتغل بضغطة ويفك احتياجاته في مجلد مؤقت أول مرة. الإصدارات الجاهزة في Releases تنزل الـexe لحاله.
 
 ---
 
@@ -40,4 +40,4 @@ Needs the .NET 8 SDK on Windows:
 .\Build.ps1
 ```
 
-Output lands in `publish\win-x64` as an unpackaged app.
+Output is a single `publish\win-x64\SlimBraveNeo.exe` with the app icon; it extracts its dependencies to a temp folder on first launch. Releases ship the exe alone.
