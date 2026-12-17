@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI;
 using Windows.UI;
 
@@ -20,12 +21,18 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         _catalog = PolicyCatalog.Load();
         Title = "SlimBrave Neo";
-        AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "SlimBraveNeo.ico"));
+        string iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "SlimBraveNeo.ico");
+        AppWindow.SetIcon(iconPath);
+        TitleBarIcon.Source = new BitmapImage(new Uri(iconPath));
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBarGrid);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1100, 820));
         RootGrid.ActualThemeChanged += (_, _) => ApplyTitleBarColors();
+        RootGrid.Loaded += (_, _) => UpdateTitleBarInsets();
+        RootGrid.SizeChanged += (_, _) => UpdateTitleBarInsets();
+        AppWindow.Changed += (_, _) => UpdateTitleBarInsets();
         ApplyTitleBarColors();
+        UpdateTitleBarInsets();
 
         LanguageBox.ItemsSource = new[]
         {
@@ -42,6 +49,15 @@ public sealed partial class MainWindow : Window
         SyncFromRegistry();
         _loading = false;
         SetReadyStatus();
+    }
+
+    private void UpdateTitleBarInsets()
+    {
+        double scale = RootGrid.XamlRoot?.RasterizationScale ?? 1;
+        if (scale <= 0) scale = 1;
+        double left = AppWindow.TitleBar.LeftInset / scale;
+        double right = AppWindow.TitleBar.RightInset / scale;
+        TitleBarGrid.Padding = new Thickness(left + 16, 0, right + 16, 0);
     }
 
     private void ApplyTitleBarColors()
