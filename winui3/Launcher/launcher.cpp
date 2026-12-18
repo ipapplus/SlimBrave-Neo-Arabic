@@ -2,6 +2,7 @@
 #include <urlmon.h>
 #include <shlobj.h>
 #include <string>
+#include <cstring>
 #pragma comment(lib, "urlmon.lib")
 #pragma comment(lib, "shell32.lib")
 
@@ -117,25 +118,114 @@ static bool EnsureRuntimes() {
     return true;
 }
 
+static bool CreateDirs(const std::wstring& dir) {
+    size_t pos = 0;
+    while (true) {
+        pos = dir.find(L'\', pos);
+        std::wstring part = dir.substr(0, pos);
+        if (part.size() > 2) CreateDirectoryW(part.c_str(), nullptr);
+        if (pos == std::wstring::npos) break;
+        pos++;
+    }
+    return Exists(dir);
+}
+
+static std::wstring Utf8ToWide(const char* text, size_t length) {
+    int needed = MultiByteToWideChar(CP_UTF8, 0, text, (int)length, nullptr, 0);
+    if (needed <= 0) return L"";
+    std::wstring wide(needed, L' ');
+    MultiByteToWideChar(CP_UTF8, 0, text, (int)length, &wide[0], needed);
+    return wide;
+}
+
+static unsigned long long PackHash(const unsigned char* data, size_t size) {
+    unsigned long long hash = 1469598103934665603ULL;
+    for (size_t i = 0; i < size; i++) {
+        hash ^= data[i];
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+static bool WriteFileBytes(const std::wstring& path, const unsigned char* data, size_t size) {
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        // A running copy of the app can lock its files; keep the existing
+        // file when it already has the right size.
+        WIN32_FILE_ATTRIBUTE_DATA attr{};
+        return GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &attr) &&
+               attr.nFileSizeLow == size && attr.nFileSizeHigh == 0;
+    }
+    DWORD written = 0;
+    bool ok = WriteFile(file, data, (DWORD)size, &written, nullptr) && written == size;
+    CloseHandle(file);
+    return ok;
+}
+
+// The embedded pack holds the whole published app folder (exe, resources.pri,
+// .xbf files, data, native libraries), because WinUI needs those files next
+// to the exe. Extract all of them, not just the exe.
 static std::wstring ExtractApp() {
     wchar_t local[MAX_PATH];
     if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, local))) return L"";
-    std::wstring dir = std::wstring(local) + L"\\SlimBraveNeo\\app-1.5.0";
-    CreateDirectoryW((std::wstring(local) + L"\\SlimBraveNeo").c_str(), nullptr);
-    CreateDirectoryW(dir.c_str(), nullptr);
-    std::wstring exe = dir + L"\\SlimBraveNeo.exe";
+    std::wstring dir = std::wstring(local) + L"\SlimBraveNeo\app-1.5.1";
+    std::wstring exe = dir + L"\SlimBraveNeo.exe";
+
     HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(101), RT_RCDATA);
     if (!res) return L"";
-    DWORD size = SizeofResource(nullptr, res);
-    WIN32_FILE_ATTRIBUTE_DATA attr{};
-    if (GetFileAttributesExW(exe.c_str(), GetFileExInfoStandard, &attr) && attr.nFileSizeLow == size)
-        return exe;
+    DWORD packSize = SizeofResource(nullptr, res);
     HGLOBAL loaded = LoadResource(nullptr, res);
-    const void* data = LockResource(loaded);
-    HANDLE file = CreateFileW(exe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return exe;
-    DWORD written = 0; WriteFile(file, data, size, &written, nullptr); CloseHandle(file);
-    return written == size ? exe : L"";
+    const unsigned char* pack = (const unsigned char*)LockResource(loaded);
+    if (!pack || packSize < 12 || memcmp(pack, "SBNPACK1", 8) != 0) return L"";
+
+    char stamp[64];
+    int stampLength = wsprintfA(stamp, "%lu-%I64u", packSize, PackHash(pack, packSize));
+    std::wstring stampPath = dir + L"\.pack-stamp";
+    if (Exists(exe) && Exists(dir + L"\resources.pri")) {
+        HANDLE stampFile = CreateFileW(stampPath.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (stampFile != INVALID_HANDLE_VALUE) {
+            char existing[64] = {};
+            DWORD read = 0;
+            ReadFile(stampFile, existing, sizeof(existing) - 1, &read, nullptr);
+            CloseHandle(stampFile);
+            if (read == (DWORD)stampLength && memcmp(existing, stamp, stampLength) == 0)
+                return exe;
+        }
+    }
+
+    if (!CreateDirs(dir)) return L"";
+    unsigned int count;
+    memcpy(&count, pack + 8, 4);
+    size_t offset = 12;
+    for (unsigned int i = 0; i < count; i++) {
+        if (offset + 12 > packSize) return L"";
+        unsigned int pathLength;
+        unsigned long long fileSize;
+        memcpy(&pathLength, pack + offset, 4);
+        memcpy(&fileSize, pack + offset + 4, 8);
+        offset += 12;
+        if (pathLength == 0 || pathLength > 512 || offset + pathLength + fileSize > packSize)
+            return L"";
+        std::wstring relative = Utf8ToWide((const char*)pack + offset, pathLength);
+        offset += pathLength;
+        if (relative.empty() || relative[0] == L'\' || relative[0] == L'/' ||
+            relative.find(L"..") != std::wstring::npos ||
+            relative.find(L':') != std::wstring::npos)
+            return L"";
+        for (auto& c : relative) if (c == L'/') c = L'\';
+        std::wstring path = dir + L"\" + relative;
+        size_t slash = path.rfind(L'\');
+        if (!CreateDirs(path.substr(0, slash))) return L"";
+        if (!WriteFileBytes(path, pack + offset, (size_t)fileSize)) return L"";
+        offset += (size_t)fileSize;
+    }
+    if (!Exists(exe) || !Exists(dir + L"\resources.pri") ||
+        !Exists(dir + L"\App.xbf") || !Exists(dir + L"\MainWindow.xbf"))
+        return L"";
+    WriteFileBytes(stampPath, (const unsigned char*)stamp, stampLength);
+    return exe;
 }
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR cmdLine, int) {

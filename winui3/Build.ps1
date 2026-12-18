@@ -1,7 +1,41 @@
 $ErrorActionPreference = 'Stop'
 
-dotnet publish "$PSScriptRoot\SlimBraveNeo\SlimBraveNeo.csproj" -c Release -r win-x64 --self-contained false -p:Platform=x64 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true -o "$PSScriptRoot\publish\app"
+$appDir = "$PSScriptRoot\publish\app"
+if (Test-Path $appDir) { Remove-Item $appDir -Recurse -Force }
+
+# Publish the whole app folder, not a single file: WinUI needs resources.pri
+# and the .xbf files next to the exe, and single-file bundling leaves them out.
+dotnet publish "$PSScriptRoot\SlimBraveNeo\SlimBraveNeo.csproj" -c Release -r win-x64 --self-contained false -p:Platform=x64 -p:PublishSingleFile=false -o $appDir
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
+
+foreach ($required in 'SlimBraveNeo.exe', 'resources.pri', 'App.xbf', 'MainWindow.xbf', 'Data\policies.json', 'Assets\SlimBraveNeo.ico') {
+    if (-not (Test-Path (Join-Path $appDir $required))) {
+        throw "Published app is missing $required; the app would not start."
+    }
+}
+
+# Pack every published file into one archive the launcher embeds and extracts:
+# magic, file count, then per file a UTF-8 relative path, its size, and its bytes.
+$packPath = "$PSScriptRoot\publish\app.pack"
+$files = Get-ChildItem $appDir -Recurse -File | Where-Object Extension -ne '.pdb' | Sort-Object FullName
+$stream = [System.IO.File]::Create($packPath)
+$writer = [System.IO.BinaryWriter]::new($stream)
+try {
+    $writer.Write([System.Text.Encoding]::ASCII.GetBytes('SBNPACK1'))
+    $writer.Write([uint32]$files.Count)
+    foreach ($file in $files) {
+        $relative = $file.FullName.Substring($appDir.Length + 1).Replace('\', '/')
+        $pathBytes = [System.Text.Encoding]::UTF8.GetBytes($relative)
+        $writer.Write([uint32]$pathBytes.Length)
+        $writer.Write([uint64]$file.Length)
+        $writer.Write($pathBytes)
+        $writer.Write([System.IO.File]::ReadAllBytes($file.FullName))
+    }
+} finally {
+    $writer.Dispose()
+    $stream.Dispose()
+}
+Write-Output "Packed $($files.Count) app files into $packPath"
 
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
