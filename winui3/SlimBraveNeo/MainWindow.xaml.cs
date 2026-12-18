@@ -112,8 +112,8 @@ public sealed partial class MainWindow : Window
             "Debloat and harden Brave with official policies, no extensions.");
         AboutArabicTitle.Text = AppLanguage.T("النسخة العربية والواجهة", "Arabic version and interface");
         AboutArabicName.Text = AppLanguage.T(
-            "أحمد الغربي القحطاني (Ahmed Al-Gharbi Al-Qahtani)",
-            "Ahmed Al-Gharbi Al-Qahtani (أحمد الغربي القحطاني)");
+            "أحمد",
+            "Ahmed");
         AboutUpstreamTitle.Text = AppLanguage.T("المشروع الأصلي", "Original project");
         AboutLicenseTitle.Text = AppLanguage.T("الترخيص", "License");
         AboutLicenseText.Text = AppLanguage.T(
