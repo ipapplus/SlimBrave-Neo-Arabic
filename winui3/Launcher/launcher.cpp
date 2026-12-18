@@ -169,7 +169,7 @@ static bool WriteFileBytes(const std::wstring& path, const unsigned char* data, 
 static std::wstring ExtractApp() {
     wchar_t local[MAX_PATH];
     if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, local))) return L"";
-    std::wstring dir = std::wstring(local) + L"\\SlimBraveNeo\app-1.5.1";
+    std::wstring dir = std::wstring(local) + L"\\SlimBraveNeo\\app-1.5.1";
     std::wstring exe = dir + L"\\SlimBraveNeo.exe";
 
     HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(101), RT_RCDATA);
