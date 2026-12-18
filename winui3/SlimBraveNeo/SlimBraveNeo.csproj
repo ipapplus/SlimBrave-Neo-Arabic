@@ -7,7 +7,6 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
-    <PublishProfile>win-$(Platform).pubxml</PublishProfile>
     <UseWinUI>true</UseWinUI>
     <EnableMsixTooling>true</EnableMsixTooling>
     <WindowsPackageType>None</WindowsPackageType>
@@ -44,4 +43,39 @@
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
   </ItemGroup>
+
+  <!-- Unpackaged publish (WindowsPackageType=None) generates the compiled
+       XAML (.xbf) and the app resource index (.pri) into the build output
+       but does not copy them to the publish folder, so the published app
+       crashes on startup looking for App.xbf and resources.pri next to the
+       exe. Copy them over after Publish, preserving subfolders, and fail
+       loudly if the XAML compiler produced nothing to copy. -->
+  <Target Name="CopyWinUIResourcesToPublish" AfterTargets="Publish"
+          Condition="'$(WindowsPackageType)' == 'None' and '$(PublishDir)' != ''">
+    <ItemGroup>
+      <_WinUIXbf Include="$(OutDir)**\*.xbf" />
+      <_WinUIPri Include="$(OutDir)**\*.pri" />
+    </ItemGroup>
+    <Error Condition="'@(_WinUIXbf)' == ''"
+           Text="No .xbf files in $(OutDir); the published app would not start." />
+    <Error Condition="!Exists('$(OutDir)$(AssemblyName).pri') and !Exists('$(OutDir)resources.pri')"
+           Text="No app .pri file in $(OutDir); the published app would not start." />
+    <Copy SourceFiles="@(_WinUIXbf)"
+          DestinationFiles="@(_WinUIXbf->'$(PublishDir)%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_WinUIPri)"
+          DestinationFiles="@(_WinUIPri->'$(PublishDir)%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true"
+          Condition="'@(_WinUIPri)' != ''" />
+    <!-- The runtime looks for resources.pri next to the exe; the build names
+         the app index after the assembly, so ship it under both names. -->
+    <Copy SourceFiles="$(OutDir)$(AssemblyName).pri"
+          DestinationFiles="$(PublishDir)resources.pri"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(OutDir)$(AssemblyName).pri') and !Exists('$(PublishDir)resources.pri')" />
+    <Copy SourceFiles="$(OutDir)resources.pri"
+          DestinationFiles="$(PublishDir)$(AssemblyName).pri"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(OutDir)resources.pri') and !Exists('$(PublishDir)$(AssemblyName).pri')" />
+  </Target>
 </Project>
