@@ -121,7 +121,7 @@ static bool EnsureRuntimes() {
 static bool CreateDirs(const std::wstring& dir) {
     size_t pos = 0;
     while (true) {
-        pos = dir.find(L'\', pos);
+        pos = dir.find(L'\\', pos);
         std::wstring part = dir.substr(0, pos);
         if (part.size() > 2) CreateDirectoryW(part.c_str(), nullptr);
         if (pos == std::wstring::npos) break;
@@ -169,8 +169,8 @@ static bool WriteFileBytes(const std::wstring& path, const unsigned char* data, 
 static std::wstring ExtractApp() {
     wchar_t local[MAX_PATH];
     if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, local))) return L"";
-    std::wstring dir = std::wstring(local) + L"\SlimBraveNeo\app-1.5.1";
-    std::wstring exe = dir + L"\SlimBraveNeo.exe";
+    std::wstring dir = std::wstring(local) + L"\\SlimBraveNeo\app-1.5.1";
+    std::wstring exe = dir + L"\\SlimBraveNeo.exe";
 
     HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(101), RT_RCDATA);
     if (!res) return L"";
@@ -181,8 +181,8 @@ static std::wstring ExtractApp() {
 
     char stamp[64];
     int stampLength = wsprintfA(stamp, "%lu-%I64u", packSize, PackHash(pack, packSize));
-    std::wstring stampPath = dir + L"\.pack-stamp";
-    if (Exists(exe) && Exists(dir + L"\resources.pri")) {
+    std::wstring stampPath = dir + L"\\.pack-stamp";
+    if (Exists(exe) && Exists(dir + L"\\resources.pri")) {
         HANDLE stampFile = CreateFileW(stampPath.c_str(), GENERIC_READ, FILE_SHARE_READ,
                                        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (stampFile != INVALID_HANDLE_VALUE) {
@@ -210,19 +210,19 @@ static std::wstring ExtractApp() {
             return L"";
         std::wstring relative = Utf8ToWide((const char*)pack + offset, pathLength);
         offset += pathLength;
-        if (relative.empty() || relative[0] == L'\' || relative[0] == L'/' ||
+        if (relative.empty() || relative[0] == L'\\' || relative[0] == L'/' ||
             relative.find(L"..") != std::wstring::npos ||
             relative.find(L':') != std::wstring::npos)
             return L"";
-        for (auto& c : relative) if (c == L'/') c = L'\';
-        std::wstring path = dir + L"\" + relative;
-        size_t slash = path.rfind(L'\');
+        for (auto& c : relative) if (c == L'/') c = L'\\';
+        std::wstring path = dir + L"\\" + relative;
+        size_t slash = path.rfind(L'\\');
         if (!CreateDirs(path.substr(0, slash))) return L"";
         if (!WriteFileBytes(path, pack + offset, (size_t)fileSize)) return L"";
         offset += (size_t)fileSize;
     }
-    if (!Exists(exe) || !Exists(dir + L"\resources.pri") ||
-        !Exists(dir + L"\App.xbf") || !Exists(dir + L"\MainWindow.xbf"))
+    if (!Exists(exe) || !Exists(dir + L"\\resources.pri") ||
+        !Exists(dir + L"\\App.xbf") || !Exists(dir + L"\\MainWindow.xbf"))
         return L"";
     WriteFileBytes(stampPath, (const unsigned char*)stamp, stampLength);
     return exe;
