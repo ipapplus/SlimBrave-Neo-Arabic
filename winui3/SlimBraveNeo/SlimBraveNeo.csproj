@@ -20,9 +20,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>SlimBraveNeo</AssemblyName>
-    <Version>1.5.1.0</Version>
-    <AssemblyVersion>1.5.1.0</AssemblyVersion>
-    <FileVersion>1.5.1.0</FileVersion>
+    <Version>1.5.2.0</Version>
+    <AssemblyVersion>1.5.2.0</AssemblyVersion>
+    <FileVersion>1.5.2.0</FileVersion>
     <Company>ipapplus</Company>
     <Product>SlimBrave Neo</Product>
     <Description>Native WinUI 3 interface for SlimBrave Neo, Arabic and English</Description>

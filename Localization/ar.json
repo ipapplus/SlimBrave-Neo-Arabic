@@ -238,7 +238,11 @@
     },
     "Force HTTPS Upgrades (Strict; not enforced on Brave's HTTPS-First rollout)": {
       "label": "فرض ترقية الاتصال إلى HTTPS (صارم؛ لا يسري مع طرح Brave لوضع HTTPS-First)",
-      "description": "يرقي الاتصالات دائمًا إلى HTTPS، ويعرض تحذيرًا إذا تعذر على الموقع استخدامه بدل الرجوع إلى HTTP. لا تُفرض السياسة في Beta وNightly وبعض إصدارات Release التي انتقلت إلى وضع Chromium HTTPS-First، إلا إذا قُيّدت Variations أو عُطّلت."
+      "description": "يرقي الاتصالات دائمًا إلى HTTPS، ويعرض تحذيرًا إذا تعذر على الموقع استخدامه بدل الرجوع إلى HTTP. انتقل Brave على سطح المكتب إلى وضع Chromium HTTPS-First، حيث يضبط هذا الخيار الإعداد مرة واحدة فقط؛ ويُثبّته خيار فرض وضع HTTPS أولًا."
+    },
+    "Enforce HTTPS-First Mode (Strict)": {
+      "label": "فرض وضع HTTPS أولًا (صارم)",
+      "description": "يثبّت خيار «استخدام الاتصالات الآمنة دائمًا» على الوضع الصارم، حيث يرقي Brave الاتصال الآن إلى HTTPS: تظهر المواقع التي لا تدعم HTTPS تحذيرًا قبل تحميلها عبر HTTP، بما فيها مواقع الشبكة المحلية والمواقع التي أوقفت فيها Shields. وهو التثبيت الذي لم يعد يوفره خيار فرض ترقية الاتصال إلى HTTPS."
     },
     "Cap Referrers (Strict Origin)": {
       "label": "قصر معلومات الإحالة على النطاق الأصلي",
@@ -268,7 +272,7 @@
       "label": "تعطيل دردشة Brave AI",
       "description": "يعطّل Leo، مساعد Brave المدمج بالذكاء الاصطناعي، ويزيله من الشريط الجانبي وشريط العناوين. يظل Brave ينزّل مكوّن أدوات WebMCP الخاص بـ Leo، لكن لا يستخدمه شيء ما دام Leo معطّلًا."
     },
-    "Disable Local AI (On-Device Models, Brave 1.94+, off by default on Release)": {
+    "Disable Local AI (On-Device Models, Brave 1.94+)": {
       "label": "تعطيل الذكاء الاصطناعي المحلي (نماذج الجهاز؛ Brave 1.94+؛ غير مفعّل افتراضيًا في Release)",
       "description": "يمنع Brave من تنزيل نماذج الذكاء الاصطناعي المحلية وتشغيلها، ومن إنشاء فهرس ذكاء اصطناعي لسجل التصفح؛ تعطيل Leo وحده لا يكفي. الميزة متوقفة افتراضيًا في Release ومفعّلة في Nightly وBeta. يُبقيها هذا الخيار متوقفة حتى إن فعّلها Brave أو المستخدم، ويتطلب إعادة التشغيل."
     },
