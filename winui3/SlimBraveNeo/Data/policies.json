@@ -419,6 +419,24 @@
    "choices": null
   },
   {
+   "name": "Clear History, Cookies and Cache on Exit",
+   "labelAr": "حذف السجل وملفات تعريف الارتباط وذاكرة التخزين المؤقت عند الإغلاق",
+   "descriptionAr": "يحذف سجل التصفح والتنزيلات وملفات تعريف الارتباط وبيانات المواقع وذاكرة التخزين المؤقت عند إغلاق آخر نافذة للملف الشخصي، فيسجّل خروجك من جميع المواقع؛ وتظل الألسنة المفتوحة تُفتح من جديد. لا يُنفَّذ إذا أُغلقت نافذة خاصة أخيرًا، أو عند التعطل أو إيقاف تشغيل النظام. من دون إيقاف المزامنة، تتوقف مزامنة السجل والألسنة.",
+   "description": "Deletes browsing and download history, cookies, site data and cache when a profile's last window closes, signing you out of every site; tabs left open still reopen. Skipped if a private window closes last, or on a crash or OS shutdown. Without Disable Sync, history and tab sync stop.",
+   "category": "Privacy & Security",
+   "categoryAr": "الخصوصية والأمان",
+   "key": "ClearBrowsingDataOnExitList",
+   "value": [
+    "browsing_history",
+    "download_history",
+    "cookies_and_other_site_data",
+    "cached_images_and_files"
+   ],
+   "type": "List",
+   "group": null,
+   "choices": null
+  },
+  {
    "name": "Block Dynamic Code in the Browser Process",
    "labelAr": "حظر الشيفرة الديناميكية في عملية المتصفح",
    "descriptionAr": "يمنع عملية Brave الرئيسية من إنشاء ذاكرة تنفيذية أو تعديلها (Arbitrary Code Guard)، ما يوقف إدخال الشيفرات الخبيثة وخطافات تعديل الشيفرة فيها. قد تتعطل برامج مكافحة الفيروسات أو تعريفات الطابعات أو أساليب الإدخال التي تُحمّل مكونات داخل Brave؛ أوقف هذا الخيار إن حدث ذلك.",
@@ -769,8 +787,8 @@
   {
    "name": "Prevent Deleting History",
    "labelAr": "منع حذف سجل التصفح",
-   "descriptionAr": "يمنع حذف سجل التصفح والتنزيلات من السجل أو التنزيلات أو «محو بيانات التصفح»، ويمنع Brave أيضًا من محوها عند الإغلاق. يظل بإمكان إعداد الاحتفاظ بالسجل المحلي في brave://settings/privacy حذف السجل بعد يوم واحد، ولا تستطيع SlimBrave تثبيت هذا الإعداد.",
-   "description": "Stops anyone deleting browsing and download history in History, Downloads or Clear browsing data; Brave's clear-on-exit keeps them too. Brave's Local history retention setting (brave://settings/privacy) can still expire history after as little as a day, and SlimBrave cannot lock it.",
+   "descriptionAr": "يمنع حذف سجل التصفح والتنزيلات من السجل أو التنزيلات أو «محو بيانات التصفح»، ويمنع الحذف عند الإغلاق أيضًا، سواء من إعداد Brave نفسه أو من خيار «حذف السجل وملفات تعريف الارتباط وذاكرة التخزين المؤقت عند الإغلاق». يظل بإمكان إعداد الاحتفاظ بالسجل المحلي في brave://settings/privacy حذف السجل بعد يوم واحد، ولا تستطيع SlimBrave تثبيت هذا الإعداد.",
+   "description": "Stops anyone deleting browsing and download history in History, Downloads or Clear browsing data; clear-on-exit keeps them too. Brave's Local history retention setting (brave://settings/privacy) can still expire history after as little as a day, and SlimBrave cannot lock it.",
    "category": "Access Controls",
    "categoryAr": "ضوابط الوصول",
    "key": "AllowDeletingBrowserHistory",
@@ -929,8 +947,8 @@
   {
    "name": "Forget First-Party Storage on Close",
    "labelAr": "حذف بيانات المواقع عند إغلاق المتصفح",
-   "descriptionAr": "يمحو ملفات تعريف الارتباط وبيانات الموقع عند إغلاق آخر لسان له، فينسى الموقع زيارتك وبيانات دخولك بين الزيارات.",
-   "description": "Clears a site's cookies and storage when you close its last tab - sites forget you (and your logins) between visits. From Brave 1.101 their tabs are not reopened at startup (Nightly 1.104 reopens them again).",
+   "descriptionAr": "يمحو ملفات تعريف الارتباط وبيانات الموقع عند إغلاق آخر لسان له، فينسى الموقع زيارتك وبيانات دخولك بين الزيارات. أما الموقع الذي يعيد Brave فتح لسانه عند بدء التشغيل فيحتفظ ببياناته.",
+   "description": "Clears a site's cookies and storage when you close its last tab - sites forget you (and your logins) between visits. A site whose tab Brave reopens at startup keeps its data.",
    "category": "Shields & Content Protection",
    "categoryAr": "الدروع وحماية المحتوى",
    "key": "DefaultBraveRemember1PStorageSetting",
@@ -1472,7 +1490,13 @@
     "XSLTEnabled": false,
     "DefaultJavaScriptOptimizerSetting": 2,
     "SitePerProcess": true,
-    "OriginKeyedProcessesEnabled": true
+    "OriginKeyedProcessesEnabled": true,
+    "ClearBrowsingDataOnExitList": [
+     "browsing_history",
+     "download_history",
+     "cookies_and_other_site_data",
+     "cached_images_and_files"
+    ]
    },
    "dnsMode": null,
    "dnsTemplates": null,
